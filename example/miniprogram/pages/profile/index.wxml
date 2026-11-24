@@ -1,0 +1,42 @@
+<view class="container">
+  <user-card compact="{{false}}" />
+
+  <view class="card">
+    <view class="title">资料</view>
+    <view class="subtitle">{{summary}}</view>
+
+    <view class="row" style="margin-top: 24rpx;">
+      <input
+        style="flex: 1;"
+        placeholder="新名字"
+        value="{{nameDraft}}"
+        bindinput="onNameInput"
+        bindconfirm="onSaveName"
+      />
+      <button class="button ghost" bindtap="onSaveName">保存</button>
+    </view>
+
+    <view class="row" style="margin-top: 16rpx;">
+      <input
+        style="flex: 1;"
+        placeholder="新城市"
+        value="{{cityDraft}}"
+        bindinput="onCityInput"
+        bindconfirm="onSaveCity"
+      />
+      <button class="button ghost" bindtap="onSaveCity">保存</button>
+    </view>
+
+    <view class="row" style="margin-top: 24rpx;">
+      <button class="button primary" bindtap="onFollow">关注 +1</button>
+      <button class="button danger" bindtap="onReset">重置资料</button>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="subtitle">
+      这个组件与页面共享同一个 store。任一处的修改都会同步到另一处，
+      但只有实际变化的字段会触发 setData。
+    </view>
+  </view>
+</view>

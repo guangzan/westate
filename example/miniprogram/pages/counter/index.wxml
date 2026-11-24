@@ -1,0 +1,25 @@
+<view class="container">
+  <view class="card">
+    <view class="title">{{title}}</view>
+    <view class="subtitle">
+      状态由 westate 驱动，页面只接收变化路径。
+    </view>
+    <view class="big-number">{{count}}</view>
+    <view class="subtitle">double = {{double}}</view>
+
+    <view class="row" style="margin-top: 24rpx;">
+      <button class="button primary" bindtap="onIncrement">+1</button>
+      <button class="button" bindtap="onDecrement">-1</button>
+      <button class="button ghost" bindtap="onIncrementFive">+5</button>
+    </view>
+    <view class="row" style="margin-top: 16rpx;">
+      <button class="button" bindtap="onUndo" disabled="{{!canUndo}}">撤销</button>
+      <button class="button danger" bindtap="onReset">重置</button>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="subtitle">历史记录</view>
+    <view style="margin-top: 16rpx; font-size: 28rpx;">{{historyText}}</view>
+  </view>
+</view>

@@ -1,0 +1,3 @@
+.todo-row {
+  display: flex;
+}

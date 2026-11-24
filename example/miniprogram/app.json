@@ -1,0 +1,25 @@
+{
+  "pages": [
+    "pages/counter/index",
+    "pages/todos/index",
+    "pages/profile/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "westate",
+    "navigationBarBackgroundColor": "#111827",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f3f4f6"
+  },
+  "tabBar": {
+    "color": "#6b7280",
+    "selectedColor": "#111827",
+    "backgroundColor": "#ffffff",
+    "list": [
+      { "pagePath": "pages/counter/index", "text": "计数器" },
+      { "pagePath": "pages/todos/index", "text": "待办" },
+      { "pagePath": "pages/profile/index", "text": "个人" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

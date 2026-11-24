@@ -1,0 +1,65 @@
+<view class="container">
+  <view class="card">
+    <view class="title">待办</view>
+    <view class="subtitle">{{summary}}</view>
+
+    <view class="row" style="margin-top: 24rpx;">
+      <input
+        style="flex: 1;"
+        placeholder="添加一件待办…"
+        value="{{draft}}"
+        bindinput="onInput"
+        bindconfirm="onAdd"
+        confirm-type="done"
+      />
+      <button class="button primary" bindtap="onAdd">添加</button>
+    </view>
+
+    <view class="row" style="margin-top: 24rpx;">
+      <view
+        class="chip {{filter === 'all' ? 'active' : ''}}"
+        bindtap="onFilter"
+        data-filter="all"
+      >全部</view>
+      <view
+        class="chip {{filter === 'active' ? 'active' : ''}}"
+        bindtap="onFilter"
+        data-filter="active"
+      >未完成</view>
+      <view
+        class="chip {{filter === 'done' ? 'active' : ''}}"
+        bindtap="onFilter"
+        data-filter="done"
+      >已完成</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view wx:if="{{todos.length === 0}}" class="empty">这里空空如也</view>
+    <view class="list">
+      <view
+        wx:for="{{todos}}"
+        wx:key="id"
+        class="row between"
+        style="padding: 18rpx 0; border-bottom: 1rpx solid var(--border);"
+      >
+        <view class="row" data-id="{{item.id}}" bindtap="onToggle">
+          <view
+            style="width: 36rpx; height: 36rpx; border-radius: 50%; border: 2rpx solid var(--accent); background: {{item.done ? 'var(--accent)' : 'transparent'}};"
+          ></view>
+          <text style="{{item.done ? 'text-decoration: line-through; color: var(--muted);' : ''}}">
+            {{item.title}}
+          </text>
+        </view>
+        <view class="chip" data-id="{{item.id}}" catchtap="onRemove">删除</view>
+      </view>
+    </view>
+
+    <view class="row between" style="margin-top: 24rpx;">
+      <view class="subtitle">已完成 {{completed}} 项</view>
+      <button class="button danger" bindtap="onClearCompleted" disabled="{{completed === 0}}">
+        清除已完成
+      </button>
+    </view>
+  </view>
+</view>

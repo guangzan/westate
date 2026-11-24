@@ -1,0 +1,12 @@
+<view class="card user-card {{compact ? 'compact' : ''}}">
+  <view
+    style="width: 96rpx; height: 96rpx; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32rpx; font-weight: 700;"
+  >
+    {{initials}}
+  </view>
+  <view style="flex: 1; margin-left: 24rpx;">
+    <view style="font-size: 32rpx; font-weight: 700;">{{name}}</view>
+    <view class="subtitle">{{summary}}</view>
+  </view>
+  <button class="button ghost" bindtap="onFollow">{{label}}</button>
+</view>

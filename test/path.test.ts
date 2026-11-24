@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { getByPath, parsePath, setByPath } from '../src/path'
+
+describe('path helpers', () => {
+  it('parses dotted and bracket paths', () => {
+    expect(parsePath('user.name')).toEqual(['user', 'name'])
+    expect(parsePath('todos[0].title')).toEqual(['todos', 0, 'title'])
+    expect(parsePath('')).toEqual([])
+  })
+
+  it('rejects unsafe segments', () => {
+    expect(() => parsePath('__proto__.x')).toThrow(/Unsafe/)
+    expect(() => parsePath('a.constructor')).toThrow(/Unsafe/)
+  })
+
+  it('reads and writes paths', () => {
+    const target: Record<string, any> = { user: { name: 'Ada' }, list: [1, 2] }
+    expect(getByPath(target, 'user.name')).toBe('Ada')
+    expect(getByPath(target, 'list[1]')).toBe(2)
+    expect(getByPath(target, 'missing.deep')).toBeUndefined()
+
+    setByPath(target, 'user.name', 'Grace')
+    setByPath(target, 'list[0]', 9)
+    setByPath(target, 'new.nested.value', 1)
+
+    expect(target.user.name).toBe('Grace')
+    expect(target.list[0]).toBe(9)
+    expect(target.new.nested.value).toBe(1)
+  })
+
+  it('throws when an intermediate segment is a primitive', () => {
+    expect(() => setByPath({ a: 1 }, 'a.b', 2)).toThrow(/not an object/)
+    expect(() => setByPath({}, '', 1)).toThrow(/empty path/)
+  })
+})

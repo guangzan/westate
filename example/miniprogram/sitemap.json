@@ -1,0 +1,6 @@
+{
+  "desc": "westate example sitemap",
+  "rules": [
+    { "action": "allow", "page": "*" }
+  ]
+}

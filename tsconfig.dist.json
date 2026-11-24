@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "westate": ["./dist/index.d.ts"],
+      "westate/advanced": ["./dist/advanced.d.ts"],
+      "westate/persist": ["./dist/persist.d.ts"]
+    }
+  },
+  "include": ["test/types/consumer.ts"]
+}

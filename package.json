@@ -1,0 +1,81 @@
+{
+  "name": "westate",
+  "version": "0.1.0",
+  "description": "Production-grade fine-grained state management for WeChat Mini Programs, powered by alien-signals.",
+  "license": "MIT",
+  "keywords": [
+    "wechat",
+    "weapp",
+    "miniprogram",
+    "mini-program",
+    "signals",
+    "alien-signals",
+    "state-management",
+    "setData",
+    "reactivity"
+  ],
+  "sideEffects": false,
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.mjs"
+    },
+    "./advanced": {
+      "types": "./dist/advanced.d.ts",
+      "import": "./dist/advanced.mjs",
+      "require": "./dist/advanced.cjs",
+      "default": "./dist/advanced.mjs"
+    },
+    "./persist": {
+      "types": "./dist/persist.d.ts",
+      "import": "./dist/persist.mjs",
+      "require": "./dist/persist.cjs",
+      "default": "./dist/persist.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "size": "node scripts/size.mjs",
+    "example:prepare": "npm run build && node scripts/prepare-example.mjs",
+    "lint": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build && npm run typecheck:dist",
+    "example:check": "node scripts/check-example.cjs",
+    "typecheck:dist": "tsc -p tsconfig.dist.json"
+  },
+  "dependencies": {
+    "alien-signals": "^3.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^3.0.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "packageManager": "pnpm@12.15.0"
+}

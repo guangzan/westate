@@ -1,0 +1,12 @@
+.user-card {
+  display: flex;
+  align-items: center;
+}
+
+.user-card.compact {
+  padding: 20rpx;
+}
+
+.user-card.compact .subtitle {
+  font-size: 22rpx;
+}

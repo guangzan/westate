@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+example/miniprogram/miniprogram_npm/
+example/miniprogram/node_modules/
+example/project.private.config.json
