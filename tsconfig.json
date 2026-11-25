@@ -19,7 +19,12 @@
     "verbatimModuleSyntax": true,
     "declaration": true,
     "noEmit": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "westate": ["./src/index.ts"],
+      "westate/advanced": ["./src/advanced.ts"],
+      "westate/persist": ["./src/persist.ts"]
+    }
   },
   "include": ["src", "test", "scripts", "tsup.config.ts", "vitest.config.ts"]
 }
