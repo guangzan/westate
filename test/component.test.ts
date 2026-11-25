@@ -1,21 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import { connectComponent } from '../src/component'
 import { getBinding } from '../src/binding'
+import { signal } from '../src/signals'
 import { defineStore } from '../src/store'
 import { flushTaskQueue } from '../src/scheduler'
 import { instantiate } from './helpers'
 
 function createStore() {
-  return defineStore({
-    state: () => ({ user: { name: 'Ada' }, count: 0 }),
-    actions: {
-      rename(name: string) {
-        this.user.name = name
-      },
-      increment() {
-        this.count++
-      },
-    },
+  return defineStore('component', () => {
+    const user = signal({ name: 'Ada' })
+    const count = signal(0)
+    function rename(name: string) {
+      user().name = name
+    }
+    function increment() {
+      count(count() + 1)
+    }
+    return { user, count, rename, increment }
   })
 }
 
@@ -150,13 +151,12 @@ describe('connectComponent', () => {
   })
 
   it('rejects reserved action names', () => {
-    const reserved = defineStore({
-      state: () => ({ value: 1 }),
-      actions: {
-        attached() {
-          this.value += 1
-        },
-      },
+    const reserved = defineStore('reserved', () => {
+      const value = signal(1)
+      function attached() {
+        value(value() + 1)
+      }
+      return { value, attached }
     })
     expect(() => connectComponent({ store: reserved })).toThrow(/reserved/)
   })

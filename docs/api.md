@@ -4,12 +4,14 @@
 
 | 入口 | 内容 |
 | --- | --- |
-| `westate` | store 定义、`defineConfig` 接入、页面绑定配置 |
+| `westate` | setup store、状态原语、`defineConfig` 接入、页面绑定配置 |
 | `westate/advanced` | 局部响应式、绑定句柄、底层绑定、调试工具 |
 | `westate/persist` | 持久化 |
 
 - [接入](#接入)
 - [Store](#store)
+- [状态原语](#状态原语)
+- [Store 表面](#store-表面)
 - [绑定配置](#绑定配置)
 - [进阶能力](#进阶能力)
 - [持久化](#持久化)
@@ -48,9 +50,8 @@ Page({
 - 每次调用都应用当前配置：省略字段回到默认值，`devMode` 以最后一次调用为准。
 - 补丁幂等；`patchPage` / `patchComponent` 设为 `false` 只跳过新补丁，不会撤销已经存在的补丁。
 - 补丁前先校验所有启用目标：全局构造器缺失或不是函数时直接抛错，且不产生部分补丁。
-- 两个补丁都关闭时只应用 `devMode`，不要求全局构造器存在，适合手动使用 `connectPage` / `connectComponent` 的项目。
+- 两个补丁都关闭时只应用 `devMode`，不要求全局构造器存在；需要手动绑定时配合 `westate/advanced` 的 `bindData()`。
 - 未知字段、非布尔值直接抛错。
-- TypeScript 下 `store` 是自定义字段；官方 Page/Component 类型不接受时，可用交叉类型或项目内封装带类型的构造器（见常见用法）。
 - 旧版本字段 `mapState` / `mapActions` 不再是本库 API，也不会被识别；它们会和其他未知字段一样原样透传给 `Page` / `Component`。
 
 ### `store` 字段
@@ -94,7 +95,7 @@ Page({
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `store` | `Store \| (() => Record<string, unknown>)` | store 实例（自动模式）或视图工厂（显式模式） |
+| `store` | `Store<any> \| (() => Record<string, unknown>)` | store 实例（自动模式）或视图工厂（显式模式） |
 | `binding` | `BindOptions` | 调度、载荷上限、错误处理 |
 
 WXML 事件会把 `event` 作为第一个参数传入；动作需要具体参数时，用页面方法包一层。
@@ -111,68 +112,134 @@ WXML 事件会把 `event` 作为第一个参数传入；动作需要具体参数
 
 ## Store
 
-### `defineStore(options)`
+### `defineStore(id, setup)`
 
 ```ts
-function defineStore<S, G, A>(options: {
-  state: () => S
-  getters?: G & ((state: S) => any) & ThisType<Store<S, G, A>>
-  actions?: A & ThisType<Store<S, G, A>>
-}): Store<S, G, A>
+function defineStore<T extends object>(
+  id: string,
+  setup: () => T, // 成员只能是 signal() / computed() / 普通函数
+): Store<T>
 ```
 
-创建一个单例 store。每次调用都会创建新实例；通常只在模块顶层调用一次。
+在一个模块顶层调用一次，得到单例 store。`id` 必须是非空字符串；setup 同步执行一次。没有工厂、没有按 id 缓存、没有重复 id 检查。setup 返回其他类型的成员会在定义处产生类型错误。
 
 ```ts
-const store = defineStore({
-  state: () => ({
-    filter: 'all' as 'all' | 'done',
-    todos: [] as Array<{ id: string; title: string; done: boolean }>,
-  }),
-  getters: {
-    // 箭头函数：state 显式传入
-    visible: (state) =>
-      state.filter === 'all'
-        ? state.todos
-        : state.todos.filter((todo) =>
-            state.filter === 'done' ? todo.done : !todo.done,
-          ),
-    // 方法写法：使用 this（可访问其他 getter / action）
-    remaining(): number {
-      return this.todos.filter((todo) => !todo.done).length
-    },
-  },
-  actions: {
-    add(title: string) {
-      this.todos.push({ id: String(Date.now()), title, done: false })
-    },
-    toggle(id: string) {
-      const todo = this.todos.find((item) => item.id === id)
-      if (todo) todo.done = !todo.done
-    },
-  },
+import { computed, defineStore, signal } from 'westate'
+
+export const todoStore = defineStore('todos', () => {
+  const filter = signal<'all' | 'done'>('all')
+  const todos = signal<
+    Array<{ id: string; title: string; done: boolean }>
+  >([])
+
+  const visible = computed(() =>
+    filter() === 'all'
+      ? todos()
+      : todos().filter((todo) => (filter() === 'done' ? todo.done : !todo.done)),
+  )
+  const remaining = computed(
+    () => todos().filter((todo) => !todo.done).length,
+  )
+
+  function add(title: string) {
+    todos().push({ id: String(Date.now()), title, done: false })
+  }
+
+  function toggle(id: string) {
+    const todo = todos().find((item) => item.id === id)
+    if (todo) todo.done = !todo.done
+  }
+
+  return { filter, todos, visible, remaining, add, toggle }
 })
 ```
 
-约束：
+setup 返回值分类：
 
-- state 必须是普通可序列化数据树。
-- getter / action 名称不能与 state 键冲突，也不能以 `$` 开头（保留给内置成员）。
-- action 自动包裹批处理：一次 action 内的多次写入只产生一次订阅通知/渲染调度。
+| 返回值 | 成为 | 规则 |
+| --- | --- | --- |
+| `signal(...)` | state | 读取/写入解包为值；普通对象/数组自动 `reactive()` |
+| `computed(...)` | getter | 只读；读取时执行 |
+| 普通函数 | action | 原签名；调用时自动 `batch`；不绑定 `this` |
+| 其他值 / symbol / `$` 键 / 非法键 | 定义期 `TypeError` | 立即失败 |
 
-### Store 成员
+setup 返回数组、`null` 或其他非普通对象也会抛 `TypeError`。
+
+### `$id`
+
+定义时的 id，只读。项目没有 id 注册表，因此不检查重复。
+
+## 状态原语
+
+### `signal(initial?)`
+
+```ts
+function signal<T>(): Signal<T | undefined>
+function signal<T>(initialValue: T): Signal<T>
+```
+
+```ts
+const count = signal(0)
+count()      // 读
+count(2)     // 写
+
+const user = signal({ name: 'Ada' })
+user().name = 'Grace'
+```
+
+- 普通对象和数组在创建、写入时自动 `reactive()`；读写保持响应式代理。
+- `Date`、`Map`、`Set`、类实例原样保存。
+- `markRaw(obj)` 可以退出自动代理；`markRaw` 从 `westate/advanced` 导入。
+- `Signal<T>` 带内部品牌，`defineStore` 用它区分 state 与普通函数。
+
+### `computed(getter)`
+
+```ts
+function computed<T>(getter: (previousValue?: T) => T): Computed<T>
+```
+
+```ts
+const double = computed(() => count() * 2)
+double() // 2
+```
+
+- 惰性、缓存、只读。
+- `Computed<T>` 带独立品牌，供 `defineStore` 与零参 action 区分。
+- 不要把它赋给 `() => T` 或从 helper 返回 `() => T`，否则品牌丢失，类型层会把它当 action。
+
+### `batch(fn)`
+
+手动合并一次同步写入；action 外部组合多次写入时使用。嵌套 batch 会合并到最外层结束。
+
+### `reactive(target)` / `snapshot(value)`
+
+主入口复用 advanced 的实现，语义见下方 [进阶能力](#进阶能力)。
+
+## Store 表面
 
 | 成员 | 类型 | 说明 |
 | --- | --- | --- |
-| `store.<stateKey>` | `S[K]` | 读取/写入状态 |
-| `store.<getter>` | 推导值 | 惰性计算的派生值 |
-| `store.<action>` | 原函数签名 | 已绑定 `this` 的动作 |
-| `store.$state` | `S` | 响应式状态代理 |
-| `store.$patch(partial \| fn)` | `void` | 浅合并补丁或函数式修改 |
-| `store.$reset()` | `void` | 恢复到创建时快照（含删除后加键） |
-| `store.$subscribe(cb, options?)` | `() => void` | 订阅状态变化 |
+| `store.<stateKey>` | 解包值 | 读写对应信号；对象/数组返回响应式代理 |
+| `store.<getter>` | 解包值（readonly） | 只读；赋值告警并忽略 |
+| `store.<action>` | 原函数类型 | 自动批处理；不绑定 `this` |
+| `store.$id` | `string` | 只读定义 id |
+| `store.$state` | 仅 state 键的对象 | 覆盖全部 state 键的实时读写代理 |
+| `store.$patch(obj \| fn)` | `void` | 按 state 键写信号；函数式收到 `$state` |
+| `store.$subscribe(cb, options?)` | `() => void` | 订阅状态快照 |
 | `store.$dispose()` | `void` | 停止所有 store 级订阅 |
 | `store.$disposed` | `boolean` | 是否已释放 |
+
+state 键集合在定义期冻结：
+
+```ts
+store.foo = 1            // 开发告警，忽略
+store.$state.foo = 1     // 开发告警，忽略
+store.$patch({ foo: 1 }) // 开发告警，忽略
+```
+
+生产模式静默忽略。`delete store.count`、`Object.defineProperty(store, ...)` 同样被忽略。
+
+`Object.keys(store)` 只枚举 state / getter / action；`$id`、`$state` 等内置成员在 `Reflect.ownKeys(store)` 中可见但不可枚举，避免被对象展开带进页面 data。
 
 `$patch` 是浅合并：嵌套对象会整体替换。需要精细修改时使用函数式写法：
 
@@ -182,14 +249,30 @@ store.$patch((state) => {
 })
 ```
 
+### 移除 `$reset`
+
+`$reset()` 不再存在。setup 内缓存初始值并返回自定义 action：
+
+```ts
+const initial = { name: 'Ada', tags: [] as string[] }
+
+const userStore = defineStore('user', () => {
+  const user = signal(snapshot(initial))
+  function reset() {
+    user(snapshot(initial)) // 深对象需要重新克隆，避免复用已被代理的初始值
+  }
+  return { user, reset }
+})
+```
+
 ### `store.$subscribe(callback, options)`
 
 ```ts
-interface SubscribeOptions {
-  paths?: readonly string[]              // 订阅指定路径
-  selector?: (store: Store) => unknown   // 自定义选择器，优先于 paths
-  immediate?: boolean                    // 立即回调一次初始值
-  flush?: 'sync' | 'post'                // 默认 sync；post 合并到微任务
+interface SubscribeOptions<T = any> {
+  paths?: readonly string[]       // 订阅指定路径
+  selector?: (store: T) => any    // 自定义选择器，优先于 paths
+  immediate?: boolean             // 立即回调一次初始值
+  flush?: 'sync' | 'post'         // 默认 sync；post 合并到微任务
   onError?: (error: unknown) => void
 }
 ```
@@ -205,7 +288,16 @@ const stop = store.$subscribe(
 )
 ```
 
-订阅为只读快照，修改快照不会影响 store。回调异常会被捕获并交给 `onError`。
+`selector` 的入参是解包后的 `Store<T>`：
+
+```ts
+store.$subscribe(
+  (count) => console.log(count),
+  { selector: (state) => state.count },
+)
+```
+
+订阅为只读快照，修改快照不会影响 store。`selector` 的返回值必须能被 `snapshot()` 处理：返回 `state` 的某个字段或只含普通值的对象，不要直接 `(store) => store`（action 是函数，`snapshot()` 会拒绝）。回调异常、`selector`/`paths` 求值异常以及 `snapshot()` 拒绝的值都会被捕获并交给 `onError`；失败的一次运行不计入初始基线，恢复后仍会投递最新值。
 
 ## 绑定配置
 
@@ -271,6 +363,7 @@ state.user.tags.push('math')
 - 嵌套对象读取会同时追踪子节点版本，保证 `state.user` 作为整体被观察时，任意子字段变化都能触发。
 - 非普通对象（`Date`、`Map`、`Set`、类实例）原样返回，不递归代理。
 - 对同一原始对象的多次 `reactive()` 返回同一代理。
+- `$state` 使用同一套代理，并额外锁定顶层键集合。
 
 ### `snapshot(value)`
 
@@ -285,7 +378,7 @@ const plain = snapshot(state.user) // 可安全 setData / JSON.stringify
 ### `toRaw(value)` / `isReactive(value)` / `markRaw(value)`
 
 - `toRaw`：返回代理背后的原始对象（浅层）。
-- `isReactive`：判断是否为 `reactive()` 创建的代理。
+- `isReactive`：判断是否为 `reactive()` 创建的代理；`store.$state` 返回 true。
 - `markRaw`：标记对象不参与响应式转换与快照克隆，适合第三方实例、大块只读常量。
 
 ```ts
@@ -301,7 +394,7 @@ snapshot(state.sdk) === sdk // true
 
 ```ts
 bindData(this, {
-  count: () => count.value,
+  count: () => count(),
   now: () => Date.now(), // 非响应式来源只会在初始时读取一次
 })
 ```
@@ -333,7 +426,7 @@ interface DataBinding {
 }
 ```
 
-`defineConfig` 会自动在页面卸载时调用 `dispose()`；通常只需在 `onShow` 中使用 `refresh()`。普通场景不需要访问绑定句柄。
+`defineConfig` 会自动在页面卸载时调用 `dispose()`；通常只需在 `onShow` 中使用 `refresh()`。
 
 ### `batch(fn)`
 
@@ -350,9 +443,7 @@ action 内部已自动批处理；该 API 主要用于 action 之外的手动组
 
 ### `flushTaskQueue()`
 
-同步排空微任务队列，供测试使用。正常应用代码不需要调用；绑定和 `setData` 会在微任务中自动合并执行。
-
-需要 `signal` / `computed` / `effect` 等底层原语时，直接导入 `alien-signals`（它已是本库的运行时依赖）。
+同步排空微任务队列，供测试使用。正常应用代码不需要调用。
 
 ## 持久化
 
@@ -382,7 +473,8 @@ handle.clear() // 删除存储
 
 - 调用时同步读取并恢复，因此应在页面注册前调用。
 - 默认保存整个 `$state`；`paths` 保存 `{ [path]: value }`，恢复时按路径写回；`apply` 完全接管恢复逻辑。
-- 写入经过深比较去重与 `debounce`；存储异常交给 `onError`。
+- 默认恢复走 `$patch`。旧存储中不在当前 state 键集合内的键会被忽略；需要迁移时用 `migrate` 返回当前结构。
+- 写入经过深比较去重与 `debounce`；存储读写、`selector`/`paths` 求值、`snapshot()`（不可序列化的值）以及 `migrate`/`apply` 的异常都会交给 `onError`，不会打断状态更新。首次快照失败后，下一次成功的快照仍会写入存储。
 - 存储信封格式为 `{ __westate__: 1, v, d }`；无信封的旧数据按版本 `0` 处理并交给 `migrate`。
 
 ## 类型
@@ -391,13 +483,24 @@ handle.clear() // 删除存储
 
 ```ts
 import type {
+  Computed,
+  Signal,
   Store,
-  DefineStoreOptions,
+  StoreState,
   SubscribeOptions,
   DefineConfigOptions,
   BindOptions,
 } from 'westate'
 ```
+
+`Store<T>` 接收 setup 返回对象的类型，并用条件类型解包：
+
+- `Signal<V>` → `V`
+- `Computed<V>` → `V`，并保持 `readonly`
+- 普通函数 → 原签名
+- 其他类型在 `defineStore` 调用处报错
+
+`StoreState<T>` 是仅含 state 键的可写对象类型。
 
 advanced：
 
@@ -418,5 +521,3 @@ import type {
   PersistHandle,
 } from 'westate/persist'
 ```
-
-`Store<S, G, A>` 是 state、getter 返回值、action 绑定后的交叉类型。

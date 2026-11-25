@@ -241,7 +241,17 @@ export function persistStore<S extends object>(
 
   let first = true
   const stopEffect: EffectStop = effect(() => {
-    const next = snapshot(read())
+    let next: unknown
+    try {
+      next = snapshot(read())
+    } catch (error) {
+      // A selector may throw, and `snapshot()` rejects functions, symbols,
+      // BigInt and cycles. Report the failure instead of letting it escape the
+      // effect, and drop the baseline so the next valid snapshot is written.
+      first = false
+      onError(error)
+      return
+    }
     if (first) {
       first = false
       latest = next

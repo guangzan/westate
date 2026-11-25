@@ -56,7 +56,6 @@ const RESERVED_ACTION_NAMES = new Set<string>([
   '$store',
   '$state',
   '$patch',
-  '$reset',
   '$subscribe',
   '$dispose',
   '$disposed',

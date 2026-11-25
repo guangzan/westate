@@ -5,8 +5,13 @@ import * as main from '../src/index'
 describe('public API surface', () => {
   it('keeps the main entry intentionally small', () => {
     expect(Object.keys(main).sort()).toEqual([
+      'batch',
+      'computed',
       'defineConfig',
       'defineStore',
+      'reactive',
+      'signal',
+      'snapshot',
     ])
   })
 

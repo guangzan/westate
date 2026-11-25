@@ -1,23 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import { connectPage } from '../src/page'
+import { computed, signal } from '../src/signals'
 import { defineStore } from '../src/store'
 import { flushTaskQueue } from '../src/scheduler'
 import { instantiate } from './helpers'
 
 function createStore() {
-  return defineStore({
-    state: () => ({ count: 0, user: { name: 'Ada' } }),
-    getters: {
-      double: (state) => state.count * 2,
-    },
-    actions: {
-      increment(step = 1) {
-        this.count += step
-      },
-      rename(name: string) {
-        this.user.name = name
-      },
-    },
+  return defineStore('page', () => {
+    const count = signal(0)
+    const user = signal({ name: 'Ada' })
+    const double = computed(() => count() * 2)
+    function increment(step = 1) {
+      count(count() + step)
+    }
+    function rename(name: string) {
+      user().name = name
+    }
+    return { count, user, double, increment, rename }
   })
 }
 
@@ -137,13 +136,12 @@ describe('connectPage', () => {
   })
 
   it('rejects reserved action names', () => {
-    const reserved = defineStore({
-      state: () => ({ value: 1 }),
-      actions: {
-        onLoad() {
-          this.value += 1
-        },
-      },
+    const reserved = defineStore('reserved', () => {
+      const value = signal(1)
+      function onLoad() {
+        value(value() + 1)
+      }
+      return { value, onLoad }
     })
     expect(() => connectPage({ store: reserved })).toThrow(/reserved/)
 

@@ -44,4 +44,15 @@ describe('cross-entry runtime', () => {
 
     expect(first.reactive(raw)).toBe(raw)
   })
+
+  it('recognizes secret brands across module instances', async () => {
+    vi.resetModules()
+    const first = await import('../src/signals')
+    vi.resetModules()
+    const second = await import('../src/store')
+
+    const count = first.signal(1)
+    const store = second.defineStore('cross', () => ({ count }))
+    expect(store.count).toBe(1)
+  })
 })

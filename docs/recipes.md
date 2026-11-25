@@ -22,7 +22,7 @@ Page({
 
 state 与 getters 自动进入 `data`，actions 自动成为页面方法。任何 data / 方法冲突都会在注册时抛错，不会静默跳过。
 
-如果项目不使用自动接入，只想手动调用 `connectPage` / `connectComponent` 并开启开发警告：
+如果项目有自己的页面/组件包装层，不想接管全局构造器，可以只应用开发模式，再用 `westate/advanced` 的 `bindData()` 手动绑定：
 
 ```ts
 defineConfig({
@@ -58,7 +58,7 @@ Page({
   store: () => ({
     items: cart.items,
     total: cart.total,
-    owner: user.displayName,             // 视图里可以读取任意 store
+    owner: user.displayName,
     summary: `${user.displayName}: ${cart.total}`,
     add: cart.add,
     remove: cart.remove,
@@ -66,79 +66,100 @@ Page({
 })
 ```
 
-也可以创建一个根 store，把子模块的组合逻辑放在 getter 中：
+也可以创建一个根 store，把子模块的组合逻辑放在 computed 中：
 
 ```ts
-const root = defineStore({
-  state: () => ({ cart: cart.$state, user: user.$state }),
-  getters: {
-    summary: (state) => `${state.user.name}: ${state.cart.items.length}`,
-  },
+import { computed, defineStore, signal } from 'westate'
+import { cart } from './cart'
+import { user } from './user'
+
+const root = defineStore('root', () => {
+  const cartState = signal(cart.$state)
+  const userState = signal(user.$state)
+  const summary = computed(
+    () => `${userState().name}: ${cartState().items.length}`,
+  )
+  return { cartState, userState, summary }
 })
 ```
 
-注意：直接嵌套另一个 store 的 `$state` 会让两套代理共享底层对象；通常更推荐上面的函数视图组合方式。
+`signal(other.$state)` 会共享对方的实时代理：读取会追踪原 store 的信号，写入也会落回原 store。它适合组合只读视图；如果两个 store 都需要独立修改同一份数据，优先使用上面的函数视图或把共享状态拆到第三个 store。
 
 ## 异步数据
 
 ```ts
-const article = defineStore({
-  state: () => ({
-    loading: false,
-    error: '' as string,
-    data: null as null | { id: number; title: string },
-  }),
-  actions: {
-    async fetch(id: number) {
-      this.loading = true
-      this.error = ''
-      try {
-        const res = await wx.request({ url: `/api/articles/${id}` })
-        this.data = res.data as { id: number; title: string }
-      } catch (error) {
-        this.error = String(error)
-      } finally {
-        this.loading = false
-      }
-    },
-  },
+import { computed, defineStore, signal } from 'westate'
+
+const article = defineStore('article', () => {
+  const loading = signal(false)
+  const error = signal('')
+  const data = signal<null | { id: number; title: string }>(null)
+  const ready = computed(() => !loading() && data() !== null)
+
+  async function fetch(id: number) {
+    loading(true)
+    error('')
+    try {
+      const res = await wx.request({ url: `/api/articles/${id}` })
+      data(res.data as { id: number; title: string })
+    } catch (cause) {
+      error(String(cause))
+    } finally {
+      loading(false)
+    }
+  }
+
+  return { loading, error, data, ready, fetch }
 })
 ```
 
-`batch` 在第一个 `await` 之前结束；`await` 之后的写入各自触发更新。这通常符合预期。若希望一次异步回调中的多次写入合并，可显式：
+action 的自动 `batch` 在第一个 `await` 之前结束；`await` 之后的写入各自触发更新。若希望一次异步回调中的多次写入合并，显式使用 `batch`：
 
 ```ts
-import { batch } from 'westate/advanced'
+import { batch } from 'westate'
 
-async load() {
-  this.loading = true
-  const data = await request()
+async function load() {
+  loading(true)
+  const result = await request()
   batch(() => {
-    this.data = data
-    this.loading = false
+    data(result)
+    loading(false)
   })
 }
 ```
 
-避免在 action 中直接 `this.loading = false` 之后又逐条写入大量列表；用一次 `batch` 或替换整个数组。
-
 ## 列表与筛选
 
 ```ts
-const todo = defineStore({
-  state: () => ({
-    filter: 'all' as 'all' | 'active' | 'done',
-    todos: [] as Array<{ id: string; title: string; done: boolean }>,
-  }),
-  getters: {
-    visible: (state) =>
-      state.filter === 'all'
-        ? state.todos
-        : state.todos.filter((todo) =>
-            state.filter === 'done' ? todo.done : !todo.done,
-          ),
-    remaining: (state) => state.todos.filter((todo) => !todo.done).length,
-  },
+import { computed, defineStore, signal } from 'westate'
+
+const todo = defineStore('todos', () => {
+  const filter = signal<'all' | 'active' | 'done'>('all')
+  const todos = signal<
+    Array<{ id: string; title: string; done: boolean }>
+  >([])
+
+  const visible = computed(() => {
+    if (filter() === 'active') return todos().filter((todo) => !todo.done)
+    if (filter() === 'done') return todos().filter((todo) => todo.done)
+    return todos()
+  })
+  const remaining = computed(
+    () => todos().filter((todo) => !todo.done).length,
+  )
+
+  function setFilter(value: 'all' | 'active' | 'done') {
+    filter(value)
+  }
+  function toggle(id: string) {
+    const target = todos().find((todo) => todo.id === id)
+    if (target) target.done = !target.done
+  }
+  function remove(id: string) {
+    todos(todos().filter((todo) => todo.id !== id))
+  }
+
+  return { filter, todos, visible, remaining, setFilter, toggle, remove }
 })
 
 Page({
@@ -153,7 +174,7 @@ Page({
 })
 ```
 
-`visible` 返回 `state.todos` 本身时，绑定会收到数组代理并整棵快照；若列表很大，建议在视图里返回只含必要字段的新数组，或分页绑定。
+`visible` 返回 `todos()` 本身时，绑定会收到数组代理并整棵快照；若列表很大，建议在视图里返回只含必要字段的新数组，或分页绑定。
 
 ## 大对象 / 大列表
 
@@ -229,13 +250,37 @@ persistStore(settings, {
 
 在 `app.js` / `app.ts` 中、页面注册之前调用，确保首屏使用恢复后的状态。
 
-## 跨页面共享与清理
+state 键集合定义后冻结，因此旧存储里已删除或改名的键会被 `$patch` 忽略。需要保留数据就用 `migrate` 映射到当前键，而不是依赖自动合并。
 
-store 是模块单例，页面卸载不会销毁它。若需要在退出登录时重置：
+## 重置状态（替代 `$reset`）
+
+setup 内缓存初始值，并返回自定义 action：
 
 ```ts
-user.$reset()
+import { defineStore, signal, snapshot } from 'westate'
+
+const initial = {
+  name: 'Ada',
+  address: { city: 'London' },
+}
+
+const user = defineStore('user', () => {
+  const profile = signal(snapshot(initial))
+
+  function reset() {
+    // 深对象必须重新克隆；直接写回 initial 会复用已被代理的同一份对象
+    profile(snapshot(initial))
+  }
+
+  return { profile, reset }
+})
 ```
+
+浅层对象可以用 `{ ...initial }`；存在嵌套对象/数组时用 `snapshot(initial)`。
+
+## 跨页面共享与清理
+
+store 是模块单例，页面卸载不会销毁它。若需要在退出登录时重置，调用自定义 reset action（见上）。
 
 若某个模块只在特定分包使用，且希望释放订阅：
 
@@ -256,7 +301,8 @@ user.$dispose()
 库本身提供了与 Page/Component 无关的 `bindData`，可以传入任何带 `setData` 的对象：
 
 ```ts
-import { bindData, reactive } from 'westate/advanced'
+import { reactive } from 'westate'
+import { bindData } from 'westate/advanced'
 
 const count = reactive({ value: 0 })
 const instance = {
@@ -274,7 +320,7 @@ expect(instance.calls).toEqual([{ count: 1 }])
 binding.dispose()
 ```
 
-测试中可用 `flushTaskQueue()` 同步排空微任务。
+测试中可用 `flushTaskQueue()` 同步排空微任务。页面/组件测试可以像仓库自身一样伪造 `Page` / `Component` 构造器，或直接实例化 `connectPage` / `connectComponent` 的返回值。
 
 ## TypeScript 页面实例增强
 
@@ -291,7 +337,7 @@ declare namespace WechatMiniprogram.Page {
 
 组件同理，增强 `WechatMiniprogram.Component.InstanceProperties`。
 
-`store` 是传给 `Page` / `Component` 的自定义字段，类型为 `Store | (() => view)`。官方类型若拒绝，可为单个页面做交叉类型：
+`store` 是传给 `Page` / `Component` 的自定义字段。官方类型若拒绝，可为单个页面做交叉类型：
 
 ```ts
 Page({

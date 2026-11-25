@@ -23,6 +23,8 @@ export interface ReactiveNode {
   values: Map<PropertyKey, Signal<unknown>> | undefined
   /** Accessor properties are invoked with the proxy as `this`. */
   accessors: Set<PropertyKey> | undefined
+  /** When set, only these keys may be written; other keys are ignored. */
+  lockedKeys: Set<PropertyKey> | undefined
 }
 
 export interface SharedState {

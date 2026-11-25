@@ -2,15 +2,16 @@
 
 基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。
 
-它把信号（signal）级细粒度响应式带到小程序：状态变化只在真正使用它的页面/组件上触发，并通过路径级 diff 生成最小的 `setData` 补丁。
+它把信号级细粒度响应式带到小程序：状态变化只在真正使用它的页面/组件上触发，并通过路径级 diff 生成最小的 `setData` 补丁。
 
 ## 特性
 
+- **setup store**：`defineStore(id, setup)` 用 `signal` / `computed` / 普通函数组成 store，没有 `this`、options 对象或迁移层。
 - **细粒度响应式**：每个对象属性、每个数组变更都有独立的依赖关系；无关字段变化不会唤醒页面。
 - **最小 `setData`**：同一 tick 内的多次写入合并为一次调用；对象/数组按路径 diff，只发送变化的 `user.profile.city`、`list[2].done`。
 - **零样板接入**：`defineConfig()` 后页面/组件只加一个 `store` 字段；state 与 getters 自动映射进 data，actions 自动注入。
 - **按需视图**：需要拍平、改名或只暴露部分字段时，把 `store` 写成返回视图的函数。
-- **类型完整**：state / getters / actions 全量推导；getter 可使用 `(state)` 或 `this`。
+- **类型完整**：state / getters / actions 全量推导；getter 只读，action 保留原签名。
 - **动作级批处理**：一个 action 内多次写状态只触发一次订阅与一次渲染调度。
 - **持久化插件**：按路径或选择器持久化到 `wx.*StorageSync`，支持版本迁移、防抖。
 - **体积可控**：无框架依赖，支持 tree-shakeable。
@@ -46,34 +47,52 @@ defineConfig({
 
 ```ts
 // stores/counter.ts
-import { defineStore } from 'westate'
+import { computed, defineStore, signal } from 'westate'
 
-export const counter = defineStore({
-  state: () => ({
-    count: 0,
-    history: [] as number[],
-    user: { name: 'Ada' },
-  }),
-  getters: {
-    double: (state) => state.count * 2,
-    greeting: (state) => `Hello ${state.user.name}`,
-    canUndo: (state) => state.history.length > 0,
-  },
-  actions: {
-    increment(step = 1) {
-      this.count += step
-      this.history.push(this.count)
-    },
-    rename(name: string) {
-      this.user.name = name
-    },
-    undo() {
-      this.history.pop()
-      this.count = this.history.at(-1) ?? 0
-    },
-  },
+export const counter = defineStore('counter', () => {
+  const count = signal(0)
+  const history = signal<number[]>([])
+  const user = signal({ name: 'Ada' })
+
+  const double = computed(() => count() * 2)
+  const greeting = computed(() => `Hello ${user().name}`)
+  const canUndo = computed(() => history().length > 0)
+
+  function increment(step = 1) {
+    count(count() + step)
+    history().push(count())
+  }
+
+  function rename(name: string) {
+    user().name = name // signal 持有 reactive 代理，深层写入会触发更新
+  }
+
+  function undo() {
+    history().pop()
+    count(history().at(-1) ?? 0)
+  }
+
+  return {
+    count,
+    history,
+    user,
+    double,
+    greeting,
+    canUndo,
+    increment,
+    rename,
+    undo,
+  }
 })
 ```
+
+约束：
+
+- `defineStore(id, setup)` 的 `id` 必须是非空字符串；setup 同步执行一次。
+- setup 返回平铺对象：`signal()` 成为 state，`computed()` 成为只读 getter，普通函数成为 action。
+- 其他值、`$` 开头键、非法顶层键、symbol 键、setup 返回非普通对象都会在定义期抛 `TypeError`。
+- action 不绑定 `this`；通过闭包访问状态。
+- state 键集合在定义期冻结。运行期新增键会被忽略并在开发模式告警。
 
 ### 3. 页面绑定
 
@@ -96,7 +115,7 @@ WXML 中直接使用字段：
 
 ```xml
 <view>{{title}}：{{count}}（double = {{double}}）</view>
-<button bindtap="increment">+1</button>
+<button bindtap="onIncrement">+1</button>
 ```
 
 需要拍平字段、改名、只绑定部分数据或只暴露部分动作时，把 `store` 改成**函数视图**：
@@ -106,7 +125,7 @@ Page({
   store: () => ({
     total: counter.count,
     label: `${counter.user.name}: ${counter.double}`,
-    add: counter.increment,          // 函数值注入为页面方法
+    add: counter.increment,
     rename: counter.rename,
   }),
   data: { title: 'Counter' },
@@ -118,7 +137,6 @@ Page({
 - 视图不设置 `this.$store`；需要完整 store 时，把需要的字段或动作显式放进视图。
 - 视图的 data 键和动作名在注册时冻结；之后新增/删除 `data` 键只会告警并忽略。
 - 数据键与页面 `data`、组件 `properties` 同名，动作与已有方法或框架保留成员同名时，注册阶段直接抛错。
-- 实例形态同样严格：自动映射/注入发生任何冲突都会抛错，不再跳过或覆盖。
 - `onUnload` / `detached` 自动停止监听；绑定值的初始快照首屏即可用。
 
 ### 4. 组件绑定
@@ -137,9 +155,57 @@ Component({
 })
 ```
 
+## Store 表面
+
+| 成员 | 说明 |
+| --- | --- |
+| `store.<stateKey>` | 读写对应信号，对象/数组返回响应式代理 |
+| `store.<getter>` | 只读 getter；赋值会告警并忽略 |
+| `store.<action>` | 原签名可调用，自动批处理 |
+| `store.$id` | 定义时的 id |
+| `store.$state` | 覆盖全部 state 键的实时读写代理 |
+| `store.$patch(obj \| fn)` | 按 state 键写信号；函数式收到 `$state` |
+| `store.$subscribe(cb, options?)` | 订阅快照；语义不变 |
+| `store.$dispose()` / `store.$disposed` | 停止 store 级订阅 |
+
+没有 `$reset()`。需要重置时，在 setup 内缓存初始值并返回自定义 action：
+
+```ts
+const initial = { name: 'Ada', city: 'London' }
+
+const userStore = defineStore('user', () => {
+  const user = signal({ ...initial })
+  function reset() {
+    user({ ...initial }) // 深对象请用 snapshot(initial) 再写回
+  }
+  return { user, reset }
+})
+```
+
+`Object.keys(store)` 返回 state / getter / action；`$state`、`$id` 等内置成员在 `Reflect.ownKeys(store)` 中可见但不可枚举，避免它们被 `{...store}` 带进页面 data。`$state`、`$id` 和 getter 的赋值会被忽略。
+
+## 状态原语
+
+```ts
+import { computed, signal } from 'westate'
+import { markRaw } from 'westate/advanced'
+
+const count = signal(0)
+count()        // 0
+count(2)       // 写入
+
+const user = signal({ name: 'Ada' })
+user().name = 'Grace' // 普通对象/数组会自动 reactive()
+
+const raw = markRaw({ huge: true })
+signal(raw)() === raw // true
+```
+
+`signal()` 只对普通对象和数组自动 `reactive()`；`Date`、`Map`、`Set`、类实例原样保存。`computed()` 的结果带内部品牌，用来和零参 action 区分；不要把它标注成普通 `() => T` 或从 helper 返回 `() => T`，否则类型层会退化成 action。
+
 ## 进阶能力（可选）
 
-主入口只有 `defineStore`、`defineConfig`。局部响应式、手动克隆、绑定句柄、底层绑定等能力在 `westate/advanced`：
+主入口导出 `defineStore`、`defineConfig`、`signal`、`computed`、`batch`、`reactive`、`snapshot`。绑定句柄、底层绑定、`markRaw` / `toRaw` / `isReactive` 在 `westate/advanced`：
 
 ```ts
 import {
@@ -158,31 +224,25 @@ const todoState = reactive({
   todos: [{ id: 1, title: 'write docs', done: false }],
 })
 
-todoState.todos[0].done = true
-todoState.todos.push({ id: 2, title: 'ship', done: false })
-snapshot(todoState) // 普通 JSON 结构，可用于 setData / 持久化
+todoState.todos[0]!.done = true
+snapshot(todoState) // 普通 JSON 结构
 ```
 
 advanced 还导出：
 
 - `bindData(instance, sources)`：把任意读取函数绑定到带 `setData` 的对象
-- `batch(fn)`：手动合并信号写入
+- `getBinding(instance)`：取回 `defineConfig()` 建立的绑定
 - `flushTaskQueue()`：同步排空调度队列，供测试使用
-
-需要 `signal` / `computed` / `effect` 等底层原语时，直接导入 `alien-signals`（它已是本库的运行时依赖）；本库不再转售这套 API。
 
 ## 最小 setData 如何工作
 
 1. 每个绑定字段对应一个 effect；实例形态读取 store 属性，函数视图重新执行视图函数，自动收集依赖。
 2. 状态变化后，effect 对字段值做一次 `snapshot`，与「页面已收到的值」比较。
 3. 只有真正变化才进入待发送队列；同一 tick 的多次变化在微任务中合并。
-4. 发送前递归 diff：
-   - 对象按子路径发送 `user.name`；
-   - 数组长度变化或大部分元素变化时整体替换，少量变化按 `list[0].title` 发送；
-   - 删除键、非法路径字符、空值等无法安全寻址的情况整体替换父节点。
+4. 发送前递归 diff：对象按子路径发送，数组少量变化按索引发送，长度变化或大部分元素变化时整体替换。
 5. 单次 payload 默认上限 512 KiB，超出自动分片；失败后下次强制全量刷新。
 
-因此推荐让大页面只暴露需要的字段：实例形态可以通过拆分 store 控制范围，函数视图则可以精确选择字段。
+推荐让大页面只暴露需要的字段：实例形态可以通过拆分 store 控制范围，函数视图则可以精确选择字段。
 
 ## 订阅与副作用
 
@@ -199,6 +259,15 @@ const stop = counter.$subscribe(
 )
 
 stop()
+```
+
+`selector` 收到解包后的 store：
+
+```ts
+counter.$subscribe(
+  (count) => console.log(count),
+  { selector: (store) => store.count },
+)
 ```
 
 异步 action、请求重试、写入缓存等副作用都适合放在 `$subscribe` 中。
@@ -223,6 +292,8 @@ persistStore(cart, {
 
 默认使用 `wx.getStorageSync` / `wx.setStorageSync`；也支持自定义 `storage`、`selector`、`apply`。恢复在 `persistStore()` 调用时同步完成，请在页面注册前执行。
 
+旧存储中已被删除或改名的 state 键会被忽略；需要保留数据时用 `migrate` 映射到当前键。开发模式下会提示被忽略的键。
+
 ## API 摘要
 
 ### 主入口
@@ -230,7 +301,10 @@ persistStore(cart, {
 | API | 说明 |
 | --- | --- |
 | `defineConfig({ patchPage?, patchComponent?, devMode? })` | 包装全局 `Page` / `Component` 并应用全局配置 |
-| `defineStore({ state, getters, actions })` | 创建单例 store |
+| `defineStore(id, setup)` | 创建单例 setup store |
+| `signal(initial?)` / `computed(getter)` | 状态与派生值原语 |
+| `batch(fn)` | 手动合并信号写入 |
+| `reactive(target)` / `snapshot(value)` | 深度响应式代理 / 普通 JSON 克隆 |
 | `persistStore(store, options)` | 持久化插件（`westate/persist`） |
 
 ### `westate/advanced`
@@ -239,7 +313,7 @@ persistStore(cart, {
 | --- | --- |
 | `reactive` / `snapshot` / `toRaw` / `isReactive` / `markRaw` | 响应式对象与普通数据工具 |
 | `bindData(instance, sources, opts?)` | 手动绑定任意读取函数 |
-| `getBinding(instance)` | 取回 `defineConfig()` 创建的绑定（如 `onShow` 时 `refresh()`） |
+| `getBinding(instance)` | 取回 `defineConfig()` 创建的绑定 |
 | `batch(fn)` | 手动合并信号写入 |
 | `flushTaskQueue()` | 同步排空调度队列，供测试使用 |
 
@@ -256,8 +330,7 @@ persistStore(cart, {
 - 实例形态在连接时读取当前的顶层 state 键；之后新增的 state 键不会自动加入绑定。函数视图的键集合同样在注册时冻结。
 - 动作名不能与页面/组件已有方法或框架保留成员（生命周期、`data`、`methods`、`properties` 等）冲突。
 - `defineConfig()` 会替换全局 `Page` / `Component`，是本库唯一的自动接入方式；如项目里还有其他包装器，注意调用顺序。
-- `devMode` 默认关闭，只影响开发期警告；错误始终输出。需要警告时在 `app.ts` 调用 `defineConfig({ devMode: true })`。
-- `advanced` 与主入口同等稳定，但常规页面接入不需要它。
+- `devMode` 默认关闭，只影响开发期警告；错误始终输出。
 
 ## 兼容性
 
@@ -274,6 +347,7 @@ pnpm typecheck
 pnpm test
 pnpm test:coverage
 pnpm build
+pnpm typecheck:dist
 pnpm size
 pnpm example:prepare   # 构建并准备可导入微信开发者工具的示例
 ```

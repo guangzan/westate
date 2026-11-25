@@ -3,6 +3,7 @@ import { getBinding } from '../src/binding'
 import { defineConfig, uninstall } from '../src/config'
 import { isDevMode, setDevMode } from '../src/env'
 import { flushTaskQueue } from '../src/scheduler'
+import { computed, signal } from '../src/signals'
 import { defineStore } from '../src/store'
 import { instantiate } from './helpers'
 
@@ -14,16 +15,14 @@ let originalPage: any
 let originalComponent: any
 
 function createStore() {
-  return defineStore({
-    state: () => ({ count: 0, user: { name: 'Ada' } }),
-    getters: {
-      double: (state) => state.count * 2,
-    },
-    actions: {
-      increment() {
-        this.count++
-      },
-    },
+  return defineStore('config', () => {
+    const count = signal(0)
+    const user = signal({ name: 'Ada' })
+    const double = computed(() => count() * 2)
+    function increment() {
+      count(count() + 1)
+    }
+    return { count, user, double, increment }
   })
 }
 

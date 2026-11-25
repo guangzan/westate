@@ -2,10 +2,10 @@
 
 一个原生微信小程序示例，覆盖：
 
-- `defineStore` + getters + actions
-- `connectPage` 路径映射、选择器映射、动作注入
+- `defineStore` setup 形态 + `signal` / `computed` / actions
+- `defineConfig` 自动映射 state / getters 到 data，并注入 actions
 - `reactive` 数组与嵌套对象
-- `connectComponent` 共享同一 store
+- 页面与组件共享同一 store
 - 页面与组件同时订阅，最小化 `setData`
 
 ## 运行
@@ -57,3 +57,5 @@ onIncrement() {
 ```
 
 示例中的计数器、待办都遵循此约定。
+
+`stores/user.js` 里演示了没有 `$reset()` 时的自定义 reset 写法：在 setup 中缓存初始值，由 action 写回新对象。

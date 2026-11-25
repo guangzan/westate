@@ -268,6 +268,59 @@ describe('bindData', () => {
     binding.dispose()
   })
 
+  it('sends one key per chunk when the payload exceeds the limit', () => {
+    const state = reactive({
+      a: 'x'.repeat(100),
+      b: 'y'.repeat(100),
+      c: 'z'.repeat(100),
+    })
+    const instance = createInstance({})
+    const binding = bindData(
+      instance,
+      { a: () => state.a, b: () => state.b, c: () => state.c },
+      { maxPayloadBytes: 180 },
+    )
+    flushTaskQueue()
+
+    expect(instance.calls).toHaveLength(3)
+    for (const call of instance.calls) {
+      expect(Object.keys(call)).toHaveLength(1)
+    }
+    expect(instance.data).toMatchObject(state)
+    binding.dispose()
+  })
+
+  it('resends full values after a setData failure', () => {
+    const state = reactive({ user: { name: 'Ada' } })
+    const instance = createInstance({ user: { name: 'Ada' } })
+    const original = instance.setData.bind(instance)
+    const onError = vi.fn()
+    let failNext = true
+    instance.setData = (payload, callback) => {
+      if (failNext) {
+        failNext = false
+        throw new Error('setData failed')
+      }
+      original(payload, callback)
+    }
+
+    const binding = bindData(instance, { user: () => state.user }, { onError })
+    flushTaskQueue()
+    expect(instance.calls).toEqual([])
+
+    state.user.name = 'Grace'
+    flushTaskQueue()
+    expect(onError).toHaveBeenCalledTimes(1)
+    // The failed setData left the page data unchanged.
+    expect(instance.data.user).toEqual({ name: 'Ada' })
+
+    state.user.name = 'Linus'
+    flushTaskQueue()
+    expect(instance.calls.at(-1)).toEqual({ user: { name: 'Linus' } })
+    expect(instance.data.user).toEqual({ name: 'Linus' })
+    binding.dispose()
+  })
+
   it('treats constructor/prototype as unsafe nested keys', () => {
     const state = reactive<{ user: Record<string, any> }>({
       user: { constructor: 'a' },

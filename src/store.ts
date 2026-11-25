@@ -1,35 +1,32 @@
-import { deepEqual } from './equal'
+import { isUnsafeKey } from './binding'
+import { deepEqual, isPlainObject } from './equal'
 import { isDevMode, reportError, warn } from './env'
-import { getByPath } from './path'
 import { setStoreMeta } from './meta'
-import { batch, computed, effect, untrack, type EffectStop } from './reactivity'
-import { reactive, snapshot } from './reactive'
+import { getByPath } from './path'
+import { batch, effect, untrack, type EffectStop } from './reactivity'
+import {
+  lockReactiveKeys,
+  reactive,
+  snapshot,
+  trackReactiveValue,
+} from './reactive'
 import { queueTask } from './scheduler'
+import {
+  isComputedValue,
+  isSignalValue,
+  type Computed,
+  type Signal,
+} from './signals'
 
 export type AnyFunction = (...args: any[]) => any
-export type StateRecord = Record<string, any>
-export type GettersDefinition = Record<string, AnyFunction>
-export type ActionsDefinition = Record<string, AnyFunction>
-
-/** Resolved return types of getter definitions. */
-export type GetterValues<G extends GettersDefinition> = {
-  readonly [K in keyof G]: G[K] extends (...args: any[]) => infer R ? R : never
-}
-
-/** Actions with their original parameter and return types. */
-export type BoundActions<A extends ActionsDefinition> = {
-  [K in keyof A]: A[K] extends (...args: infer P) => infer R
-    ? (...args: P) => R
-    : never
-}
 
 export type StoreSubscriber = (value: any, previous: any) => void
 
-export interface SubscribeOptions {
+export interface SubscribeOptions<T = any> {
   /** Subscribe to specific paths instead of the whole state tree. */
   paths?: readonly string[]
   /** Custom selector. Takes precedence over `paths`. */
-  selector?: (store: any) => any
+  selector?: (store: T) => any
   /** Call the subscriber synchronously with the initial value. */
   immediate?: boolean
   /**
@@ -40,138 +37,246 @@ export interface SubscribeOptions {
   onError?: (error: unknown) => void
 }
 
-export interface StoreBase<S extends StateRecord> {
-  readonly $state: S
+/** State keys of a setup return value. */
+export type StateKeys<T> = {
+  [K in keyof T]-?: T[K] extends Signal<any> ? K : never
+}[keyof T]
+
+/** Getter keys of a setup return value. */
+export type GetterKeys<T> = {
+  [K in keyof T]-?: T[K] extends Computed<any> ? K : never
+}[keyof T]
+
+/** Action keys of a setup return value. */
+export type ActionKeys<T> = {
+  [K in keyof T]-?: T[K] extends AnyFunction
+    ? T[K] extends Signal<any> | Computed<any>
+      ? never
+      : K
+    : never
+}[keyof T]
+
+/** Unwraps a signal/computed value; plain functions keep their signature. */
+export type UnwrapStoreValue<V> =
+  V extends Signal<infer T>
+    ? T
+    : V extends Computed<infer T>
+      ? T
+      : V extends AnyFunction
+        ? V
+        : never
+
+/**
+ * Members a setup function may return: state signals, computed getters and
+ * plain functions. Written with `keyof T` so interface-typed setups are
+ * accepted (an index signature would reject them).
+ */
+export type SetupMembers<T> = Record<
+  keyof T,
+  Signal<any> | Computed<any> | AnyFunction
+>
+
+declare const SETUP_MEMBER_ERROR: unique symbol
+
+/**
+ * Intersected into the setup return type when a member is not a `signal()`,
+ * a `computed()` or a function, so the mistake is reported where the setup
+ * object is written instead of silently degrading to `never`.
+ */
+type InvalidSetup<T> = {
+  readonly [SETUP_MEMBER_ERROR]: T
+}
+
+export type StoreState<T> = {
+  -readonly [K in StateKeys<T>]: UnwrapStoreValue<T[K]>
+}
+
+export type StoreGetters<T> = {
+  readonly [K in GetterKeys<T>]: UnwrapStoreValue<T[K]>
+}
+
+export type StoreActions<T> = {
+  [K in ActionKeys<T>]: T[K]
+}
+
+export interface StoreBase<T extends object> {
+  readonly $id: string
+  readonly $state: StoreState<T>
   readonly $disposed: boolean
-  $patch(partial: Partial<S> | ((state: S) => void)): void
-  $reset(): void
-  $subscribe(callback: StoreSubscriber, options?: SubscribeOptions): EffectStop
+  $patch(
+    partial: Partial<StoreState<T>> | ((state: StoreState<T>) => void),
+  ): void
+  $subscribe(
+    callback: StoreSubscriber,
+    options?: SubscribeOptions<Store<T>>,
+  ): EffectStop
   $dispose(): void
 }
 
-export type Store<
-  S extends StateRecord,
-  G extends GettersDefinition = {},
-  A extends ActionsDefinition = {},
-> = S & GetterValues<G> & BoundActions<A> & StoreBase<S>
-
-export type GettersFor<S extends StateRecord> = Record<
-  string,
-  (state: S) => any
->
-
-export interface DefineStoreOptions<
-  S extends StateRecord,
-  G extends GettersFor<S> = {},
-  A extends ActionsDefinition = {},
-> {
-  state: () => S
-  getters?: G & GettersFor<S> & ThisType<Store<S, G, A>>
-  actions?: A & ThisType<Store<S, G, A>>
-}
+export type Store<T extends object> = StoreState<T> &
+  StoreGetters<T> &
+  StoreActions<T> &
+  StoreBase<T>
 
 const SPECIAL_KEYS = new Set<string>([
+  '$id',
   '$state',
   '$patch',
-  '$reset',
   '$subscribe',
   '$dispose',
   '$disposed',
 ])
 
-/**
- * Defines a signal-backed store.
- *
- * It is a singleton instance by design: import the store and use it anywhere.
- * Call `$dispose()` in tests or when the module is hot-replaced.
- */
-export function defineStore<
-  S extends StateRecord,
-  G extends GettersFor<S> = {},
-  A extends ActionsDefinition = {},
->(options: DefineStoreOptions<S, G, A>): Store<S, G, A> {
-  if (!options || typeof options !== 'object' || typeof options.state !== 'function') {
+function assertId(id: unknown): asserts id is string {
+  if (id !== null && typeof id === 'object') {
     throw new TypeError(
-      '[westate] defineStore() requires an options object with a state() factory.',
+      '[westate] defineStore(id, setup) requires a non-empty string id; the options-object form is not supported.',
+    )
+  }
+  if (typeof id !== 'string' || id.trim() === '') {
+    throw new TypeError(
+      '[westate] defineStore(id, setup) requires a non-empty string id.',
+    )
+  }
+}
+
+function assertKey(key: string): void {
+  if (key.startsWith('$')) {
+    throw new TypeError(`[westate] Store cannot use reserved key "${key}".`)
+  }
+  if (isUnsafeKey(key)) {
+    throw new TypeError(
+      `[westate] Store key "${key}" is not a valid top-level name.`,
+    )
+  }
+}
+
+/**
+ * Defines a signal-backed setup store.
+ *
+ * ```ts
+ * export const counter = defineStore('counter', () => {
+ *   const count = signal(0)
+ *   const double = computed(() => count() * 2)
+ *   function increment(step = 1) {
+ *     count(count() + step)
+ *   }
+ *   return { count, double, increment }
+ * })
+ * ```
+ *
+ * The setup runs synchronously once. State keys are fixed at definition.
+ */
+export function defineStore<T extends object>(
+  id: string,
+  setup: () => T & (T extends SetupMembers<T> ? unknown : InvalidSetup<T>),
+): Store<T> {
+  assertId(id)
+  if (typeof setup !== 'function') {
+    throw new TypeError(
+      '[westate] defineStore(id, setup) requires a setup function; the options-object form is not supported.',
     )
   }
 
-  const state = reactive(options.state())
-  const getters = (options.getters ?? {}) as G
-  const actions = (options.actions ?? {}) as A
+  const definition = setup()
+  if (
+    definition === null ||
+    typeof definition !== 'object' ||
+    Array.isArray(definition) ||
+    !isPlainObject(definition)
+  ) {
+    throw new TypeError(
+      '[westate] defineStore() setup must return a plain object.',
+    )
+  }
 
-  for (const key of Object.keys(getters)) {
-    if (key.startsWith('$')) {
-      throw new Error(
-        `[westate] Store cannot use reserved getter name "${key}".`,
+  const stateSignals = new Map<string, Signal<unknown>>()
+  const getters = new Map<string, Computed<unknown>>()
+  const actions = new Map<string, AnyFunction>()
+
+  for (const key of Reflect.ownKeys(definition)) {
+    if (typeof key !== 'string') {
+      throw new TypeError(
+        '[westate] defineStore() setup cannot return symbol keys.',
       )
     }
-    if (key in state) {
-      throw new Error(
-        `[westate] Store has both state and getter named "${key}".`,
-      )
-    }
-    if (Object.prototype.hasOwnProperty.call(actions, key)) {
-      throw new Error(
-        `[westate] Store has both a getter and an action named "${key}".`,
-      )
-    }
-  }
-  for (const key of Object.keys(actions)) {
-    if (key.startsWith('$')) {
-      throw new Error(
-        `[westate] Store cannot use reserved action name "${key}".`,
-      )
-    }
-    if (key in state) {
-      throw new Error(
-        `[westate] Store has both state and action named "${key}".`,
+    assertKey(key)
+    const value = (definition as Record<string, unknown>)[key]
+    if (isSignalValue(value)) {
+      stateSignals.set(key, value)
+    } else if (isComputedValue(value)) {
+      getters.set(key, value)
+    } else if (typeof value === 'function') {
+      actions.set(key, value as AnyFunction)
+    } else {
+      throw new TypeError(
+        `[westate] Store member "${key}" must be a signal(), computed() or a function.`,
       )
     }
   }
-  const initialSnapshot = snapshot(state)
-  const getterCache = new Map<PropertyKey, () => unknown>()
-  const actionCache = new Map<PropertyKey, AnyFunction>()
+
+  const stateKeys = new Set<string>(stateSignals.keys())
+  const stateTarget: Record<string, unknown> = {}
+  for (const [key, stateSignal] of stateSignals) {
+    Object.defineProperty(stateTarget, key, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        const value = stateSignal()
+        trackReactiveValue(value)
+        return value
+      },
+      set(value: unknown) {
+        stateSignal(value)
+      },
+    })
+  }
+  const state = reactive(stateTarget)
+  lockReactiveKeys(state, stateKeys)
+
   const stops = new Set<EffectStop>()
+  const actionCache = new Map<string, AnyFunction>()
   let disposed = false
+  let store!: Store<T>
 
-  function patch(partial: Partial<S> | ((state: S) => void)): void {
+  function patch(
+    partial: Partial<StoreState<T>> | ((state: StoreState<T>) => void),
+  ): void {
     if (typeof partial === 'function') {
-      batch(() => partial(state as S))
+      batch(() => partial(state as StoreState<T>))
       return
     }
-    if (partial === null || typeof partial !== 'object') {
+    if (
+      partial === null ||
+      typeof partial !== 'object' ||
+      Array.isArray(partial)
+    ) {
       if (isDevMode()) warn('$patch() expects an object or a function.')
       return
     }
     batch(() => {
-      for (const key of Object.keys(partial)) {
+      for (const key of Object.keys(partial as Record<string, unknown>)) {
         if (key === '__proto__') {
           if (isDevMode()) warn('$patch() ignored a "__proto__" key.')
           continue
         }
-        ;(state as StateRecord)[key] = (partial as StateRecord)[key]
-      }
-    })
-  }
-
-  function reset(): void {
-    const initial = snapshot(initialSnapshot)
-    batch(() => {
-      for (const key of Object.keys(state)) {
-        if (!Object.prototype.hasOwnProperty.call(initial, key)) {
-          delete (state as StateRecord)[key]
+        const stateSignal = stateSignals.get(key)
+        if (stateSignal === undefined) {
+          if (isDevMode()) {
+            warn(
+              `$patch() ignored unknown state key "${key}"; state keys are fixed at definition.`,
+            )
+          }
+          continue
         }
-      }
-      for (const key of Object.keys(initial)) {
-        ;(state as StateRecord)[key] = initial[key]
+        stateSignal((partial as Record<string, unknown>)[key])
       }
     })
   }
 
   function subscribe(
     callback: StoreSubscriber,
-    subscribeOptions: SubscribeOptions = {},
+    subscribeOptions: SubscribeOptions<Store<T>> = {},
   ): EffectStop {
     if (typeof callback !== 'function') {
       throw new TypeError('[westate] $subscribe() expects a callback.')
@@ -257,6 +362,10 @@ export function defineStore<
           notify()
         })
       } catch (error) {
+        // A selector may throw or `snapshot()` may reject the selected value.
+        // Treat the failed run as past the initial baseline so the next valid
+        // snapshot is still delivered to the subscriber.
+        first = false
         onError(error)
       }
     })
@@ -278,86 +387,97 @@ export function defineStore<
     stops.clear()
   }
 
-  const specials: Record<PropertyKey, unknown> = {
+  const specials: Record<string, unknown> = {
+    $id: id,
     $state: state,
     $patch: patch,
-    $reset: reset,
     $subscribe: subscribe,
     $dispose: dispose,
   }
 
-  const store = new Proxy(Object.create(null) as Store<S, G, A>, {
+  store = new Proxy(Object.create(null) as Store<T>, {
     get(target, key, receiver) {
       if (key === '$disposed') return disposed
       if (typeof key === 'string' && SPECIAL_KEYS.has(key)) return specials[key]
       if (typeof key === 'symbol') return Reflect.get(target, key, receiver)
 
-      if (Object.prototype.hasOwnProperty.call(getters, key)) {
-        let getter = getterCache.get(key)
-        if (getter === undefined) {
-          const definition = getters[key as keyof G] as AnyFunction
-          getter = computed(() => definition.call(store, state))
-          getterCache.set(key, getter)
-        }
-        return getter()
-      }
+      const getter = getters.get(key)
+      if (getter !== undefined) return getter()
 
-      if (Object.prototype.hasOwnProperty.call(actions, key)) {
+      const actionDefinition = actions.get(key)
+      if (actionDefinition !== undefined) {
         let action = actionCache.get(key)
         if (action === undefined) {
-          const definition = actions[key as keyof A] as AnyFunction
           action = (...args: unknown[]) =>
-            batch(() => definition.apply(store, args))
+            batch(() => actionDefinition.apply(undefined, args))
           actionCache.set(key, action)
         }
         return action
       }
 
-      return (state as StateRecord)[key]
+      const stateSignal = stateSignals.get(key)
+      if (stateSignal !== undefined) {
+        const value = stateSignal()
+        trackReactiveValue(value)
+        return value
+      }
+
+      return undefined
     },
 
     set(_target, key, value) {
-      if (typeof key === 'symbol' || SPECIAL_KEYS.has(key)) {
-        if (isDevMode()) warn(`Cannot assign to store.${String(key)}.`)
-        return false
+      if (typeof key === 'symbol') {
+        if (isDevMode()) warn('Cannot assign to a symbol on a store.')
+        return true
       }
       if (key === '__proto__') {
         if (isDevMode()) warn('Cannot assign to store.__proto__.')
-        return false
+        return true
       }
-      if (
-        Object.prototype.hasOwnProperty.call(getters, key) ||
-        Object.prototype.hasOwnProperty.call(actions, key)
-      ) {
+      if (SPECIAL_KEYS.has(key)) {
+        if (isDevMode()) warn(`Cannot assign to store.${key}.`)
+        return true
+      }
+      if (getters.has(key) || actions.has(key)) {
         if (isDevMode()) {
-          warn(`Cannot assign to getter or action "${String(key)}".`)
+          warn(`Cannot assign to read-only store member "${key}".`)
         }
-        return false
+        return true
       }
-      ;(state as StateRecord)[key] = value
+      const stateSignal = stateSignals.get(key)
+      if (stateSignal === undefined) {
+        if (isDevMode()) {
+          warn(
+            `Cannot add unknown state key "${key}"; state keys are fixed at definition.`,
+          )
+        }
+        return true
+      }
+      stateSignal(value)
       return true
     },
 
     deleteProperty(_target, key) {
       if (isDevMode()) warn(`Cannot delete store.${String(key)}.`)
-      return false
+      return true
+    },
+
+    defineProperty(_target, key) {
+      if (isDevMode()) warn(`Cannot define store.${String(key)}.`)
+      return true
     },
 
     has(target, key) {
       if (typeof key === 'string' && SPECIAL_KEYS.has(key)) return true
       if (typeof key === 'symbol') return Reflect.has(target, key)
-      return (
-        Object.prototype.hasOwnProperty.call(getters, key) ||
-        Object.prototype.hasOwnProperty.call(actions, key) ||
-        key in state
-      )
+      return getters.has(key) || actions.has(key) || stateSignals.has(key)
     },
 
     ownKeys(target) {
       const keys = new Set<string | symbol>([
-        ...Reflect.ownKeys(state as object),
-        ...Reflect.ownKeys(getters),
-        ...Reflect.ownKeys(actions),
+        ...stateSignals.keys(),
+        ...getters.keys(),
+        ...actions.keys(),
         ...SPECIAL_KEYS,
         ...Reflect.ownKeys(target),
       ])
@@ -365,9 +485,8 @@ export function defineStore<
     },
 
     getOwnPropertyDescriptor(target, key) {
-      if (Reflect.getOwnPropertyDescriptor(target, key) !== undefined) {
-        return Reflect.getOwnPropertyDescriptor(target, key)
-      }
+      const own = Reflect.getOwnPropertyDescriptor(target, key)
+      if (own !== undefined) return own
       return {
         configurable: true,
         enumerable: typeof key !== 'string' || !SPECIAL_KEYS.has(key),
@@ -376,8 +495,8 @@ export function defineStore<
   })
 
   setStoreMeta(store, {
-    getterKeys: Object.keys(getters),
-    actionKeys: Object.keys(actions),
+    getterKeys: [...getters.keys()],
+    actionKeys: [...actions.keys()],
   })
 
   return store

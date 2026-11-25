@@ -78,6 +78,14 @@ function getValueSignal(
   return existing
 }
 
+function lockWarning(key: PropertyKey): void {
+  if (isDevMode()) {
+    warn(
+      `Cannot use top-level state key "${String(key)}"; state keys are fixed at definition.`,
+    )
+  }
+}
+
 function wrapValue(value: unknown): unknown {
   if (isObservable(value) && !markedRaw.has(value)) {
     const child = getNode(value)
@@ -167,6 +175,11 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
     const rawValue = toRawValue(value)
 
+    if (node.lockedKeys !== undefined && !node.lockedKeys.has(key)) {
+      lockWarning(key)
+      return true
+    }
+
     if (key === '__proto__') {
       if (isDevMode()) warn('Refusing to assign "__proto__" on reactive state.')
       return false
@@ -225,6 +238,11 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
     const node = rawNode.get(target)
     if (node === undefined) return Reflect.deleteProperty(target, key)
 
+    if (node.lockedKeys !== undefined) {
+      lockWarning(key)
+      return true
+    }
+
     if (typeof key === 'symbol') {
       const deleted = Reflect.deleteProperty(node.raw as object, key)
       if (deleted) bumpVersion(node)
@@ -266,6 +284,10 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
   defineProperty(target, key, descriptor) {
     const node = rawNode.get(target)
     if (node === undefined) return Reflect.defineProperty(target, key, descriptor)
+    if (node.lockedKeys !== undefined) {
+      lockWarning(key)
+      return true
+    }
     if (key === '__proto__') {
       if (isDevMode()) warn('Refusing to define "__proto__" on reactive state.')
       return false
@@ -319,6 +341,7 @@ function getNode(raw: object): ReactiveNode {
     keySignal: signal(0),
     values: Array.isArray(raw) ? undefined : new Map(),
     accessors,
+    lockedKeys: undefined,
   }
 
   node.proxy = new Proxy(raw as Record<PropertyKey, unknown>, proxyHandler)
@@ -350,6 +373,35 @@ export function reactive<T>(target: T): Reactive<T> {
     return target
   }
   return getNode(target).proxy as unknown as Reactive<T>
+}
+
+/**
+ * Restricts a reactive object to a fixed set of top-level keys. Writes,
+ * deletes and redefinitions of other keys are ignored (and warned about in
+ * development). Used for a store's `$state` proxy.
+ *
+ * @internal
+ */
+export function lockReactiveKeys(
+  proxy: object,
+  keys: Iterable<PropertyKey>,
+): void {
+  const node = rawNode.get(toRawValue(proxy))
+  if (node === undefined) return
+  node.lockedKeys = new Set(keys)
+}
+
+/**
+ * Subscribes the current effect to an object's deep version. Reading a state
+ * object as a whole should react to nested mutations, matching the proxy's
+ * own `wrapValue()` behavior.
+ *
+ * @internal
+ */
+export function trackReactiveValue(value: unknown): void {
+  if (value === null || typeof value !== 'object') return
+  const node = rawNode.get(toRawValue(value))
+  if (node !== undefined) node.versionSignal()
 }
 
 function cloneSnapshot(
