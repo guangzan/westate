@@ -23,6 +23,8 @@
 
 ### 修复
 
+- `connectPage()` / `connectComponent()` 现在在注册阶段拒绝字符串、数字、数组等非 store 输入并抛 `TypeError`；此前真值原语会进入自动模式，把字符串字符或数组索引当成 data 键。
+- 持久化编码支持 `Invalid Date`：不再因 `toISOString()` 抛 `RangeError` 导致该值（以及之后的每次写入）永久写不进去，恢复时重新得到 `Invalid Date`。
 - `persistStore({ paths })` 恢复前会校验路径根键并回读写入结果；state 改名或删除根键时不再静默丢弃旧数据，也不会在后续 flush 中用 `undefined` 覆盖存储。
 - `persistStore({ paths })` 恢复时不再为缺失或非对象的中间段创建 `{}` / `[]`；`user: null` 或空数组不会因为旧路径被物化，已有对象上新增叶子字段的行为保持不变。
 - `persistStore()` 在入口拒绝非数组、非字符串或空字符串的 `paths`，避免字符串被逐字符当成路径。

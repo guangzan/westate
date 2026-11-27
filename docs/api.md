@@ -71,6 +71,8 @@ Page({
 
 **实例形态**
 
+- `store` 必须是 store 实例（普通对象）或视图函数；字符串、数字、数组等其他值在注册阶段抛 `TypeError`，不会退化成把字符/索引当作 data 键。
+
 - 顶层 state 键与 getters 进入初始 `data` 并持续同步。
 - 全部 actions 注入为页面方法（组件注入 `methods`）。
 - 设置 `this.$store`。
@@ -390,7 +392,7 @@ interface PersistStorage {
 - `stop()` 先停止订阅，再 flush 最新值并等待写入完成；`clear()` 取消尚未开始的待写值，等待在途写入完成后再删除。三个 handle 方法都返回 `Promise<void>`，错误走 `onError`，不会 reject。
 - 存储读取、非法 JSON、`selector`/`paths` 求值、`snapshot()`（不可序列化的值）以及 `migrate`/`apply` 的异常都会交给 `onError`，不会打断状态更新。单次快照失败后，下一次成功的快照仍会写入存储。
 - 恢复阶段失败（读取异常、数据损坏、路径无法写回、`migrate`/`apply` 抛错）会关闭自动写入，避免用默认值覆盖旧数据；`handle.restored` 返回 `false`，调用 `handle.clear()` 后重新允许写入。若失败原因是 `paths` 配置本身无效，`clear()` 会复校验并继续保持写入关闭。
-- 持久化值会额外编码 `undefined`、`NaN`、`±Infinity`、`-0`、`Date`；`Map`、`Set`、类实例、函数、symbol、BigInt 等非 JSON 安全值会被拒绝并报告。普通数字、字符串、布尔和 `null` 原样写入。
+- 持久化值会额外编码 `undefined`、`NaN`、`±Infinity`、`-0`、`Date`（含 `Invalid Date`）；`Map`、`Set`、类实例、函数、symbol、BigInt 等非 JSON 安全值会被拒绝并报告。普通数字、字符串、布尔和 `null` 原样写入。
 - 存储信封格式为 `{ __westate__: 1, v, d }`；无信封的旧数据按版本 `0` 处理并交给 `migrate`。
 
 ## 类型

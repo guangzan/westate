@@ -32,6 +32,19 @@ export function isViewFactory(store: StoreInput): store is StoreViewFactory {
 }
 
 /**
+ * Rejects store inputs that cannot be a store instance or a view factory.
+ * Without this check a truthy primitive falls through to automatic mode and
+ * silently produces data keys such as `"0"`, `"1"`, `"2"` from its characters.
+ */
+export function assertStoreInput(store: unknown): asserts store is StoreInput {
+  if (typeof store === 'function') return
+  if (isPlainObject(store)) return
+  throw new TypeError(
+    '[westate] `store` must be a store instance (a plain object) or a `() => view` function.',
+  )
+}
+
+/**
  * Throws when a bound data key would overwrite a user-provided data field,
  * component property or other reserved storage location.
  */

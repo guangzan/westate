@@ -5,6 +5,7 @@ import {
 } from './binding'
 import {
   assertDataKeyCollisions,
+  assertStoreInput,
   isViewFactory,
   resolveInstanceMapping,
   resolveViewMapping,
@@ -83,6 +84,7 @@ export function connectComponent(
   if (!options.store) {
     throw new TypeError('[westate] connectComponent() requires a `store`.')
   }
+  assertStoreInput(options.store)
 
   const {
     store,

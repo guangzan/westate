@@ -111,7 +111,12 @@ function encodePersistValue(value: unknown, path = 'root'): unknown {
     return value
   }
   if (value instanceof Date) {
-    return { [TYPE_KEY]: 'date', value: value.toISOString() }
+    // `toISOString()` throws a RangeError for invalid dates; encode them with a
+    // null payload so one bad date cannot disable persistence entirely.
+    return {
+      [TYPE_KEY]: 'date',
+      value: Number.isNaN(value.getTime()) ? null : value.toISOString(),
+    }
   }
   if (Array.isArray(value)) {
     return value.map((item, index) =>
@@ -149,6 +154,7 @@ function decodePersistValue(value: unknown): unknown {
     const type = value[TYPE_KEY]
     if (type === 'undefined') return undefined
     if (type === 'date') {
+      if (value.value === null) return new Date(Number.NaN)
       if (typeof value.value !== 'string') {
         throw new TypeError('[westate] Invalid persisted Date value.')
       }

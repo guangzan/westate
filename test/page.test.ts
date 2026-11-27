@@ -202,6 +202,13 @@ describe('connectPage', () => {
     expect(() =>
       connectPage({ store: () => ({ 'a.b': () => {} }) }),
     ).toThrow(/Invalid action key/)
+    expect(() => connectPage({ store: 'counter' as never })).toThrow(
+      /store instance/,
+    )
+    expect(() => connectPage({ store: 1 as never })).toThrow(/store instance/)
+    expect(() => connectPage({ store: [1, 2] as never })).toThrow(
+      /store instance/,
+    )
   })
 
   it('reports runtime view errors and keeps the last good data', () => {

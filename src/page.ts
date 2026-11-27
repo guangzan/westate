@@ -5,6 +5,7 @@ import {
 } from './binding'
 import {
   assertDataKeyCollisions,
+  assertStoreInput,
   isViewFactory,
   resolveInstanceMapping,
   resolveViewMapping,
@@ -49,6 +50,7 @@ export function connectPage(
   if (!options.store) {
     throw new TypeError('[westate] connectPage() requires a `store`.')
   }
+  assertStoreInput(options.store)
 
   const {
     store,

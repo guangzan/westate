@@ -288,7 +288,7 @@ async function bootstrap() {
 
 `handle.stop()` / `flush()` / `clear()` 都返回 Promise；`stop()` 会先停止订阅再写入最后一次状态，`clear()` 会等待在途写入完成后再删除。
 
-持久化写入普通 JSON 结构，并额外保留 `undefined`、`NaN`、`±Infinity`、`-0` 和 `Date`；`Map`、`Set`、类实例、函数等非 JSON 安全值会被拒绝并通过 `onError` 报告。建议在小程序切后台时主动 flush：
+持久化写入普通 JSON 结构，并额外保留 `undefined`、`NaN`、`±Infinity`、`-0` 和 `Date`（含 `Invalid Date`）；`Map`、`Set`、类实例、函数等非 JSON 安全值会被拒绝并通过 `onError` 报告。建议在小程序切后台时主动 flush：
 
 ```ts
 wx.onAppHide(() => {

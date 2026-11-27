@@ -295,5 +295,9 @@ describe('connectComponent', () => {
     expect(() =>
       connectComponent({ store: () => ({ 'a.b': () => {} }) }),
     ).toThrow(/Invalid action key/)
+    expect(() => connectComponent({ store: 'counter' as never })).toThrow(
+      /store instance/,
+    )
+    expect(() => connectComponent({ store: {} as never })).not.toThrow()
   })
 })

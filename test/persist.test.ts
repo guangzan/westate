@@ -769,6 +769,47 @@ describe('persistStore', () => {
     await restoreHandle.stop()
   })
 
+  it('persists invalid Date values instead of blocking every write', async () => {
+    const storage = createStorage()
+    const marker = '__westate_type__'
+    const store = defineStore(() => {
+      const when = signal<Date>(new Date(Number.NaN))
+      return { when }
+    })
+    const onError = vi.fn()
+    const handle = await persistStore(store, {
+      key: 'store',
+      storage,
+      debounce: 0,
+      onError,
+    })
+    await handle.flush()
+
+    expect(onError).not.toHaveBeenCalled()
+    const raw = JSON.parse(storage.data.get('store')!)
+    expect(raw.d.when).toEqual({ [marker]: 'date', value: null })
+
+    let restored: any
+    const target = defineStore(() => {
+      const when = signal<Date>(new Date(0))
+      return { when }
+    })
+    const restoreHandle = await persistStore(target, {
+      key: 'store',
+      storage,
+      debounce: 0,
+      apply: (_state, saved) => {
+        restored = saved
+      },
+    })
+
+    expect(restored.when).toBeInstanceOf(Date)
+    expect(Number.isNaN(restored.when.getTime())).toBe(true)
+
+    await handle.stop()
+    await restoreHandle.stop()
+  })
+
   it('restores -0 into a signal initialized with 0', async () => {
     const storage = createStorage()
     storage.data.set(
