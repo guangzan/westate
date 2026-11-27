@@ -17,6 +17,17 @@ describe('reactive', () => {
     expect(seen).toEqual([1, 2])
   })
 
+  it('preserves negative zero after a property has been read', () => {
+    const state = reactive({ value: 0 })
+    expect(state.value).toBe(0)
+
+    state.value = -0
+    expect(Object.is(state.value, -0)).toBe(true)
+
+    state.value = 0
+    expect(Object.is(state.value, 0)).toBe(true)
+  })
+
   it('tracks nested object mutations', () => {
     const state = reactive({ user: { name: 'Ada', age: 30 } })
     const names: string[] = []
@@ -496,6 +507,26 @@ describe('reactive', () => {
     expect(seen.at(-1)).toBe(2)
   })
 
+  it('invalidates accessor readers when a setter only updates a closure', () => {
+    let backing = 1
+    const state = reactive({
+      get value() {
+        return backing
+      },
+      set value(next: number) {
+        backing = next
+      },
+    })
+    const seen: number[] = []
+    effect(() => {
+      seen.push(state.value)
+    })
+
+    state.value = 2
+    expect(state.value).toBe(2)
+    expect(seen).toEqual([1, 2])
+  })
+
   it('returns non-plain roots untouched', () => {
     const map = new Map()
     const date = new Date()
@@ -572,6 +603,13 @@ describe('reactive', () => {
     expect(state.list.indexOf(first, 1)).toBe(-1)
     expect(state.list.includes({ id: 1 })).toBe(false)
     expect(state.list.includes(state.list[0]!)).toBe(true)
+  })
+
+  it('keeps inherited array members unwrapped', () => {
+    const state = reactive({ list: [1] })
+    const prototype = (state.list as unknown as { __proto__: unknown }).__proto__
+    expect(prototype).toBe(Array.prototype)
+    expect(isReactive(prototype)).toBe(false)
   })
 
   it('tracks array searches inside effects', () => {

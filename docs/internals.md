@@ -283,7 +283,7 @@ Page(options) -> options.store ? 内部连接器(options) : options -> 原 Page
 - `effect` 驱动绑定与订阅；
 - `startBatch` / `endBatch` 保证写入原子性。
 
-ESM 产物把 alien-signals 保持为外部依赖，便于多份模块共享同一信号运行时；CJS 产物则内联 alien-signals，避免微信「构建 npm」在解析只有 `exports`、没有 `main` 的依赖时失败。两条入口实现同一套公开 API。
+ESM 产物把 alien-signals 保持为外部依赖，CJS 产物则内联 alien-signals，避免微信「构建 npm」在解析只有 `exports`、没有 `main` 的依赖时失败。无论哪条入口，首个加载的 westate 副本会把 alien-signals 的 `signal` / `computed` / `effect` 与批处理函数登记到宿主单例，重复副本直接复用；否则两份 alien-signals 依赖图互不可见，跨副本的 store 与绑定不会互相触发。两条入口实现同一套公开 API。
 
 本库不再要求用户直接导入 alien-signals 来获得 `signal` / `computed`；主入口提供带品牌、自动 `reactive()` 的版本。Node/ESM 消费者仍可直接使用 alien-signals；小程序 CJS 用户无需额外安装或解析它。
 
@@ -291,7 +291,7 @@ ESM 产物把 alien-signals 保持为外部依赖，便于多份模块共享同�
 
 ## 10. 异步持久化
 
-`persistStore()` 是异步函数，返回 `Promise<PersistHandle>`。恢复顺序是：`await storage.get()` → 解析信封 → 解码数据 → `await migrate()`（可选）→ `await apply()` 或自动写回 → 建立订阅。恢复失败会交给 `onError`，然后以默认状态继续订阅，但自动写入保持关闭（`handle.restored === false`），避免默认值覆盖可能仍可恢复的旧数据；`clear()` 成功后重新允许写入。
+`persistStore()` 是异步函数，返回 `Promise<PersistHandle>`。恢复顺序是：`await storage.get()` → 解析信封 → 解码数据 → `await migrate()`（可选）→ `await apply()` 或自动写回 → 建立订阅。恢复失败会交给 `onError`，然后以默认状态继续订阅，但自动写入保持关闭（`handle.restored === false`），避免默认值覆盖可能仍可恢复的旧数据；`clear()` 成功后重新允许写入，但 `paths` 配置本身无效时会复校验并继续保持关闭。
 
 `PersistStorage` 的 `get` / `set` / `remove` 允许同步或异步返回，内部统一 `await`。默认适配器优先使用微信异步 API，其次 `wx.*StorageSync`、`localStorage`、内存。
 
@@ -299,7 +299,7 @@ ESM 产物把 alien-signals 保持为外部依赖，便于多份模块共享同�
 
 `selector` 必须同步，因为它在 effect 内执行；返回 thenable 会被拒绝并报告。使用 `selector` 时必须提供 `apply`，否则无法自动恢复。`migrate` / `apply` 位于恢复阶段，可以返回 Promise。
 
-`paths` 在写入前会验证根键存在，并在 `setByPath()` 后回读比较；根键缺失或写入被锁定代理忽略时按恢复失败处理，避免后续 latest-wins 写入把旧数据覆盖成 `undefined`。
+`paths` 在写入前会验证根键存在，并在 `setByPath()` 后回读比较；根键缺失、路径无法写回（中间段缺失或不是对象）或回读不一致时按恢复失败处理，避免后续 latest-wins 写入把旧数据覆盖成 `undefined`。
 
 写入前会对快照做 JSON 安全编码：`undefined`、`NaN`、`±Infinity`、`-0` 和 `Date` 通过标记对象保留，普通原始值原样写入，`Map` / `Set` / 类实例 / 函数等不可编码值直接报错。若用户对象的键恰好是标记键 `__westate_type__`，整个对象会被包一层 `{ __westate_type__: 'object', value: entries }`，避免误判。
 

@@ -46,6 +46,19 @@
 - 数组 mutator 返回结果保持响应式：`sort/reverse/fill/copyWithin` 返回代理，`pop/shift/splice` 返回的元素为代理。
 - 已代理对象作为嵌套初始值时会复用现有代理，修复二次包裹和 `toRaw` 不稳定。
 - 支持 symbol 数据键的依赖追踪，并修正 `defineProperty` 新增 accessor 时的键集合通知。
+- 重复打包的 westate 副本现在共享同一份 alien-signals 运行时，跨副本创建的 store 与 `bindData()` 绑定仍能互相触发。
+- `signal()` / `computed()` 区分 `+0` 与 `-0`，从持久化恢复 `-0` 时不会被等值短路吞掉。
+- 访问器 setter 只修改闭包变量时也会立即失效 getter 缓存，effect 能收到新值。
+- 数组的继承成员（如 `__proto__`）不再被包装成响应式代理，读取原型保持原对象。
+- `setData()` 返回 rejected Promise 时按同步失败处理：标记未知基线并在下一次 flush 全量重发，不再静默丢失页面数据；多个在途请求乱序失败时保留最新一次尝试的值。
+- `setData()` 在绑定 `dispose()` 后不再处理迟到的 rejection；返回实例自身时不会被误判为 thenable。
+- 绑定 diff 不再重复下发时间相同的 `Date` 兄弟字段，同时保留 `Invalid Date` 的既有替换行为。
+- `$subscribe().onError` 自身抛错不会再穿透状态写入，错误统一走 `reportError`。
+- store 的属性描述符只对真实成员生效：未知键的 `hasOwnProperty` 为 false，state 描述符提供实时 getter/setter。
+- `persistStore({ paths })` 在路径根键或中间段无法写回时直接标记恢复失败并停止自动写入，避免用默认值覆盖可能仍可恢复的旧数据。
+- `persistStore().clear()` 会复校验 `paths`，配置仍然无效时保持关闭写入，避免恢复后每次状态变化重复报错。
+- `persistStore({ paths })` 的路径恢复在 `batch()` 中执行，同步订阅者不会再观察到只恢复了一部分的中间状态。
+- ESM gzip 体积预算从 14 KiB 调整为 15 KiB：共享 alien-signals 运行时与 `-0` 支持带来约 0.7 KiB 增量，`pnpm size` 继续作为 CI 关卡。
 
 ### 文档
 

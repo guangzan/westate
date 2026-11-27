@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const files = [{ name: 'dist/index.mjs', limit: 14 * 1024 }]
+// The shared alien-signals runtime and `-0` encoding add a few hundred gzip
+// bytes; keep a small but realistic ceiling so regressions still fail CI.
+const files = [{ name: 'dist/index.mjs', limit: 15 * 1024 }]
 
 let failed = false
 

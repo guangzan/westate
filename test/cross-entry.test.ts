@@ -26,6 +26,44 @@ describe('cross-entry runtime', () => {
     expect(calls).toEqual(['queued'])
   })
 
+  it('shares one alien-signals runtime between module instances', async () => {
+    vi.resetModules()
+    const sharedModule = await import('../src/shared')
+    const first = await import('../src/reactivity')
+    const runtime = sharedModule.getShared().alienRuntime
+    expect(runtime).toBeDefined()
+
+    vi.resetModules()
+    const second = await import('../src/reactivity')
+    expect(sharedModule.getShared().alienRuntime).toBe(runtime)
+
+    const count = first.signal(0)
+    let runs = 0
+    const stop = second.effect(() => {
+      runs++
+      void count()
+    })
+    count(1)
+    expect(runs).toBe(2)
+    stop()
+  })
+
+  it('lets only the first copy install the alien runtime', async () => {
+    const { getAlienRuntime, getShared } = await import('../src/shared')
+    const shared = getShared()
+    const saved = shared.alienRuntime
+    const first = {} as never
+    const second = {} as never
+
+    try {
+      shared.alienRuntime = undefined
+      expect(getAlienRuntime(first)).toBe(first)
+      expect(getAlienRuntime(second)).toBe(first)
+    } finally {
+      shared.alienRuntime = saved
+    }
+  })
+
   it('shares reactive node state between module instances', async () => {
     vi.resetModules()
     const first = await import('../src/reactive')

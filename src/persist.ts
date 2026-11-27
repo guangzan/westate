@@ -226,10 +226,18 @@ function assertPathRoot(state: unknown, path: string): void {
   }
   const root = segments[0]!
   if (!hasOwn(state as object, root)) {
+    // Keep an effect subscribed to key additions so a later successful read
+    // can recover instead of failing forever.
+    void (state as Record<PropertyKey, unknown>)[root]
     throw new TypeError(
       `[westate] persistStore(): path "${path}" has no root key "${String(root)}" in state.`,
     )
   }
+}
+
+function validatePaths(store: object, paths: readonly string[]): void {
+  const state = getState(store)
+  for (const path of paths) assertPathRoot(state, path)
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
@@ -390,23 +398,24 @@ async function restore<S extends object>(
       )
     }
     const state = getState(store)
-    for (const path of options.paths) {
-      if (Object.prototype.hasOwnProperty.call(saved, path)) {
-        assertPathRoot(state, path)
-        const value = (saved as Record<string, unknown>)[path]
-        if (!setByPath(state, path, value, { create: false })) {
-          warn(
-            `persistStore(): ignored path "${path}" because an intermediate segment is missing or not an object in the current state.`,
-          )
-          continue
-        }
-        if (!deepEqual(getByPath(state, path), value)) {
-          throw new TypeError(
-            `[westate] persistStore(): path "${path}" could not be restored.`,
-          )
+    batch(() => {
+      for (const path of options.paths!) {
+        if (Object.prototype.hasOwnProperty.call(saved, path)) {
+          assertPathRoot(state, path)
+          const value = (saved as Record<string, unknown>)[path]
+          if (!setByPath(state, path, value, { create: false })) {
+            throw new TypeError(
+              `[westate] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
+            )
+          }
+          if (!deepEqual(getByPath(state, path), value)) {
+            throw new TypeError(
+              `[westate] persistStore(): path "${path}" could not be restored.`,
+            )
+          }
         }
       }
-    }
+    })
     return
   }
 
@@ -551,6 +560,14 @@ export async function persistStore<S extends object>(
     report(error)
   }
 
+  if (options.paths !== undefined && !options.selector) {
+    try {
+      validatePaths(store, options.paths)
+    } catch (error) {
+      reportRestoreError(error)
+    }
+  }
+
   const read = (): unknown => {
     if (options.selector) return options.selector(getState(store))
     if (options.paths) {
@@ -590,21 +607,23 @@ export async function persistStore<S extends object>(
 
   // Restore before subscribing so the restored state is the baseline.
   let envelope: Envelope | undefined
-  try {
-    envelope = readEnvelope(await storage.get(options.key), reportRestoreError)
-  } catch (error) {
-    reportRestoreError(error)
-  }
-
-  if (envelope !== undefined) {
+  if (!restoreFailed) {
     try {
-      const decoded = decodePersistValue(envelope.d)
-      const saved = options.migrate
-        ? await options.migrate(decoded, envelope.v)
-        : decoded
-      await restore(store, saved, options)
+      envelope = readEnvelope(await storage.get(options.key), reportRestoreError)
     } catch (error) {
       reportRestoreError(error)
+    }
+
+    if (envelope !== undefined) {
+      try {
+        const decoded = decodePersistValue(envelope.d)
+        const saved = options.migrate
+          ? await options.migrate(decoded, envelope.v)
+          : decoded
+        await restore(store, saved, options)
+      } catch (error) {
+        reportRestoreError(error)
+      }
     }
   }
 
@@ -687,7 +706,7 @@ export async function persistStore<S extends object>(
       // BigInt and cycles. Report the failure instead of letting it escape the
       // effect, and drop the baseline so the next valid snapshot is written.
       first = false
-      report(error)
+      if (!restoreFailed) report(error)
       return
     }
 
@@ -732,7 +751,18 @@ export async function persistStore<S extends object>(
     } catch (error) {
       report(error)
     }
-    if (cleared) restoreFailed = false
+    if (cleared) {
+      restoreFailed = false
+      // `clear()` cannot fix a path configuration error; re-check so writes
+      // stay disabled instead of failing (and reporting) on every change.
+      if (options.paths !== undefined && !options.selector) {
+        try {
+          validatePaths(store, options.paths)
+        } catch (error) {
+          reportRestoreError(error)
+        }
+      }
+    }
   }
 
   return {

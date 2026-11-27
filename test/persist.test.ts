@@ -266,6 +266,29 @@ describe('persistStore', () => {
     await handle.stop()
   })
 
+  it('applies path restores atomically for subscribers', async () => {
+    const storage = createStorage()
+    storage.data.set('store', envelope({ a: 1, b: 2 }))
+    const store = defineStore(() => {
+      const a = signal(0)
+      const b = signal(0)
+      function noop() {}
+      return { a, b, noop }
+    })
+    const seen: Array<{ a: number; b: number }> = []
+    store.$subscribe((value) => seen.push({ a: value.a, b: value.b }))
+
+    const handle = await persistStore(store, {
+      key: 'store',
+      storage,
+      paths: ['a', 'b'],
+      debounce: 0,
+    })
+
+    expect(seen).toEqual([{ a: 1, b: 2 }])
+    await handle.stop()
+  })
+
   it('adds missing leaf fields under an existing object', async () => {
     const storage = createStorage()
     storage.data.set('store', envelope({ 'profile.name': 'Grace' }))
@@ -285,16 +308,14 @@ describe('persistStore', () => {
     await handle.stop()
   })
 
-  it('does not materialise missing intermediate segments', async () => {
+  it('fails the restore when an intermediate segment is missing', async () => {
     const storage = createStorage()
-    storage.data.set(
-      'store',
-      envelope({
-        'user.name': { __westate_type__: 'undefined' },
-        'list[0].title': { __westate_type__: 'undefined' },
-        'profile.name': 'Grace',
-      }),
-    )
+    const original = envelope({
+      'user.name': { __westate_type__: 'undefined' },
+      'list[0].title': { __westate_type__: 'undefined' },
+      'profile.name': 'Grace',
+    })
+    storage.data.set('store', original)
     const onError = vi.fn()
     const store = defineStore(() => {
       const user = signal<{ name: string } | null>(null)
@@ -314,7 +335,12 @@ describe('persistStore', () => {
     expect(store.user).toBeNull()
     expect(store.list).toEqual([])
     expect(store.profile).toBeUndefined()
-    expect(onError).not.toHaveBeenCalled()
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(1)
+
+    store.user = { name: 'Ada' }
+    await handle.flush()
+    expect(storage.data.get('store')).toBe(original)
     await handle.stop()
   })
 
@@ -340,6 +366,36 @@ describe('persistStore', () => {
     store.increment()
     await handle.flush()
     expect(storage.data.get('store')).toBe(original)
+    await handle.stop()
+  })
+
+  it('marks restore as failed when a configured path root is missing', async () => {
+    const storage = createStorage()
+    const onError = vi.fn()
+    const store = createStore()
+
+    const handle = await persistStore(store, {
+      key: 'store',
+      storage,
+      paths: ['missing.path'],
+      debounce: 0,
+      onError,
+    })
+
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(1)
+
+    store.increment()
+    await handle.flush()
+    expect(storage.data.has('store')).toBe(false)
+
+    await handle.clear()
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(2)
+
+    store.increment()
+    await handle.flush()
+    expect(storage.data.has('store')).toBe(false)
     await handle.stop()
   })
 
@@ -711,6 +767,25 @@ describe('persistStore', () => {
 
     await handle.stop()
     await restoreHandle.stop()
+  })
+
+  it('restores -0 into a signal initialized with 0', async () => {
+    const storage = createStorage()
+    storage.data.set(
+      'store',
+      envelope({ count: { __westate_type__: 'number', value: '-0' } }),
+    )
+    const store = createStore()
+
+    const handle = await persistStore(store, {
+      key: 'store',
+      storage,
+      debounce: 0,
+    })
+
+    expect(handle.restored).toBe(true)
+    expect(Object.is(store.count, -0)).toBe(true)
+    await handle.stop()
   })
 
   it('reports restore failures, blocks writes and re-enables after clear', async () => {

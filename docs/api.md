@@ -337,7 +337,7 @@ Component({
 
 `properties` 本身不是响应式来源：它只会在绑定 effect 因 store 变化重跑时重新读取。属性在 `attached` 之后变化时，在 `observers` 里先 `dispose()` 当前绑定，再按新值重新 `bindData()`；同一实例已有绑定时 `bindData()` 会抛错。
 
-`instance` 只需实现 `{ data?: Record<string, any>; setData(payload) {} }`。
+`instance` 只需实现 `{ data?: Record<string, any>; setData(payload) {} }`。`setData` 可以返回 Promise；rejection 与同步抛错一致，会标记未知基线并在下一次 flush 全量重发。
 
 `defineConfig()` 建立的绑定由框架自动释放；不要依赖内部 handle。
 
@@ -383,13 +383,13 @@ interface PersistStorage {
 - `selector` 必须同步，返回 Promise 会交给 `onError` 并跳过本次写入；`migrate` / `apply` 可以返回 Promise。
 - `selector` 必须同时提供 `apply`，否则 `persistStore()` 直接抛 `TypeError`；自动恢复只支持整棵 state 或 `paths`。
 - `selector` 和 `apply` 只接收 state，不包含 action；默认保存整个 `$state`；`paths` 保存 `{ [path]: value }`，恢复时按路径写回；`apply` 完全接管恢复逻辑。
-- `paths` 必须是字符串数组，空字符串会被拒绝；每个路径的根键必须在当前 state 中存在。根键缺失、写入被忽略或回读不一致会按恢复失败处理，自动写入保持关闭，避免用 `undefined` 覆盖旧数据。
-- 恢复不会为缺失的中间段创建对象或数组：`user: null` 时保存的 `user.name`、空数组上保存的 `list[0].title` 会被跳过（开发模式告警），state 结构始终由代码决定。已有对象上新增叶子字段仍然允许。
+- `paths` 必须是字符串数组，空字符串会被拒绝；每个路径的根键必须在当前 state 中存在。根键缺失、路径无法写回（中间段缺失或不是对象）或回读不一致会按恢复失败处理，自动写入保持关闭，避免用 `undefined` 覆盖旧数据。
+- 恢复不会为缺失的中间段创建对象或数组：`user: null` 时保存的 `user.name`、空数组上保存的 `list[0].title` 无法写回，会按恢复失败处理并保留原存储值，state 结构始终由代码决定。已有对象上新增叶子字段仍然允许。
 - 默认恢复只写回当前 state 键。旧存储中不在当前 state 键集合内的键会被忽略；需要迁移时用 `migrate` 返回当前结构。
 - 写入经过深比较去重与 `debounce`；同一时间只有一个写入在途，写入期间只保留最新待写值。`flush()` 会等待队列排空；写入失败会保留待写值，下一次 `flush()` 或状态变化时重试。
 - `stop()` 先停止订阅，再 flush 最新值并等待写入完成；`clear()` 取消尚未开始的待写值，等待在途写入完成后再删除。三个 handle 方法都返回 `Promise<void>`，错误走 `onError`，不会 reject。
 - 存储读取、非法 JSON、`selector`/`paths` 求值、`snapshot()`（不可序列化的值）以及 `migrate`/`apply` 的异常都会交给 `onError`，不会打断状态更新。单次快照失败后，下一次成功的快照仍会写入存储。
-- 恢复阶段失败（读取异常、数据损坏、`migrate`/`apply` 抛错）会关闭自动写入，避免用默认值覆盖旧数据；`handle.restored` 返回 `false`，调用 `handle.clear()` 后重新允许写入。
+- 恢复阶段失败（读取异常、数据损坏、路径无法写回、`migrate`/`apply` 抛错）会关闭自动写入，避免用默认值覆盖旧数据；`handle.restored` 返回 `false`，调用 `handle.clear()` 后重新允许写入。若失败原因是 `paths` 配置本身无效，`clear()` 会复校验并继续保持写入关闭。
 - 持久化值会额外编码 `undefined`、`NaN`、`±Infinity`、`-0`、`Date`；`Map`、`Set`、类实例、函数、symbol、BigInt 等非 JSON 安全值会被拒绝并报告。普通数字、字符串、布尔和 `null` 原样写入。
 - 存储信封格式为 `{ __westate__: 1, v, d }`；无信封的旧数据按版本 `0` 处理并交给 `migrate`。
 

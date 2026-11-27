@@ -8,7 +8,10 @@ import { getShared, type BindingRecord } from './shared'
 
 export interface SetDataInstance {
   data?: Record<string, any>
-  setData(payload: Record<string, any>, callback?: () => void): void
+  setData(
+    payload: Record<string, any>,
+    callback?: () => void,
+  ): void | PromiseLike<unknown>
   [key: string]: any
 }
 
@@ -202,6 +205,14 @@ function hasOwn(object: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key)
 }
 
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
+}
+
 /**
  * Appends the minimal setData patches needed to turn `previous` into `next`.
  * Values that cannot be addressed safely by path (removed keys, unsafe key
@@ -214,6 +225,14 @@ function diffInto(
   next: unknown,
 ): void {
   if (Object.is(previous, next)) return
+  if (
+    previous instanceof Date &&
+    next instanceof Date &&
+    !Number.isNaN(previous.getTime()) &&
+    Object.is(previous.getTime(), next.getTime())
+  ) {
+    return
+  }
 
   if (previous === UNKNOWN || previous === undefined) {
     payload[path] = next
@@ -301,6 +320,10 @@ export function bindData(
 
   const lastSent: Record<string, unknown> = Object.create(null)
   const pending: Record<string, unknown> = Object.create(null)
+  // Newest snapshot seen by a source effect. Rollback uses it instead of the
+  // failed flush's own value, so changes made while setData was in flight (or
+  // later failures) are never overwritten by an older snapshot.
+  const observed: Record<string, unknown> = Object.create(null)
   const failed = new Map<string, unknown>()
   const stops: EffectStop[] = []
 
@@ -346,16 +369,29 @@ export function bindData(
 
     for (const change of changes) lastSent[change.key] = change.next
 
-    try {
-      instance.setData(payload)
-      for (const change of changes) failed.delete(change.key)
-    } catch (error) {
-      // The page data is now in an unknown state: force a full refresh next time.
+    const rollback = (error: unknown): void => {
+      if (disposed) return
       for (const change of changes) {
+        const newest = hasOwn(observed, change.key)
+          ? observed[change.key]
+          : change.next
         lastSent[change.key] = UNKNOWN
-        failed.set(change.key, change.next)
+        failed.set(change.key, newest)
       }
+      // The page data is now in an unknown state: force a full refresh next time.
       reportBindingError(error)
+    }
+
+    try {
+      const result = instance.setData(payload)
+      for (const change of changes) failed.delete(change.key)
+      // Some hosts return the instance itself for chaining. Ignore it even if
+      // the instance happens to expose a `then` field.
+      if (isThenable(result) && (result as unknown) !== instance) {
+        void Promise.resolve(result).then(undefined, rollback)
+      }
+    } catch (error) {
+      rollback(error)
     }
   }
 
@@ -382,6 +418,7 @@ export function bindData(
           reportBindingError(error, key)
           return
         }
+        observed[key] = next
         pending[key] = next
         schedule()
       }),

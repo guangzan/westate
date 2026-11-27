@@ -10,6 +10,15 @@ describe('signal', () => {
     expect(count()).toBe(2)
   })
 
+  it('preserves negative zero across reads and writes', () => {
+    const value = signal(0)
+    value(-0)
+    expect(Object.is(value(), -0)).toBe(true)
+
+    value(0)
+    expect(Object.is(value(), 0)).toBe(true)
+  })
+
   it('supports an absent initial value', () => {
     const value = signal<number>()
     expect(value()).toBeUndefined()
@@ -59,6 +68,15 @@ describe('computed', () => {
     expect(double()).toBe(2)
     count(3)
     expect(double()).toBe(6)
+  })
+
+  it('preserves negative zero in computed results', () => {
+    const source = signal(0)
+    const mirrored = computed(() => source())
+    expect(Object.is(mirrored(), 0)).toBe(true)
+
+    source(-0)
+    expect(Object.is(mirrored(), -0)).toBe(true)
   })
 
   it('is branded separately from signals and actions', () => {

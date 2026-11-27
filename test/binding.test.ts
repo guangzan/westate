@@ -127,6 +127,39 @@ describe('bindData', () => {
     binding.dispose()
   })
 
+  it('does not resend unchanged Date siblings', () => {
+    const state = reactive({
+      user: { name: 'Ada', joined: new Date(0) },
+    })
+    const instance = createInstance(state)
+    const binding = bindData(instance, { user: () => state.user })
+    flushTaskQueue()
+    expect(instance.calls).toEqual([])
+
+    state.user.name = 'Grace'
+    flushTaskQueue()
+    expect(instance.calls.at(-1)).toEqual({ 'user.name': 'Grace' })
+    binding.dispose()
+  })
+
+  it('still resends invalid Date siblings', () => {
+    const state = reactive({
+      user: { name: 'Ada', joined: new Date(Number.NaN) },
+    })
+    const instance = createInstance(state)
+    const binding = bindData(instance, { user: () => state.user })
+    flushTaskQueue()
+
+    state.user.name = 'Grace'
+    flushTaskQueue()
+    const payload = instance.calls.at(-1) as Record<string, unknown>
+    expect(payload['user.name']).toBe('Grace')
+    expect(
+      Number.isNaN((payload['user.joined'] as Date).getTime()),
+    ).toBe(true)
+    binding.dispose()
+  })
+
   it('replaces a parent object when a nested key cannot be addressed', () => {
     const state = reactive<{ user: Record<string, unknown> }>({
       user: { 'first.name': 'Ada' },
@@ -319,6 +352,155 @@ describe('bindData', () => {
     ;(state.user as { constructor: string }).constructor = 'b'
     flushTaskQueue()
     expect(instance.calls.at(-1)).toEqual({ user: { constructor: 'b' } })
+    binding.dispose()
+  })
+
+  it('rolls back the baseline when setData rejects asynchronously', async () => {
+    const state = reactive({ user: { name: 'Ada', age: 30 } })
+    const instance = createInstance(state)
+    const original = instance.setData.bind(instance)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let failNext = true
+    instance.setData = (payload, callback) => {
+      if (failNext) {
+        failNext = false
+        return Promise.reject(new Error('async setData failed'))
+      }
+      return original(payload, callback)
+    }
+
+    try {
+      const binding = bindData(instance, { user: () => state.user })
+      flushTaskQueue()
+      expect(instance.calls).toEqual([])
+
+      state.user.name = 'Grace'
+      flushTaskQueue()
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(instance.data.user).toEqual({ name: 'Ada', age: 30 })
+
+      state.user.age = 31
+      flushTaskQueue()
+      expect(instance.calls.at(-1)).toEqual({
+        user: { name: 'Grace', age: 31 },
+      })
+      expect(instance.data.user).toEqual({ name: 'Grace', age: 31 })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('keeps the newest value when several setData calls reject out of order', async () => {
+    const state = reactive({ user: { name: 'Ada' }, other: 0 })
+    const instance = createInstance(state)
+    const original = instance.setData.bind(instance)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const pending: Array<{
+      resolve: (value: unknown) => void
+      reject: (error: unknown) => void
+    }> = []
+    let failing = true
+    instance.setData = (payload, callback) => {
+      if (!failing) return original(payload, callback)
+      return new Promise((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+    }
+
+    try {
+      const binding = bindData(instance, {
+        user: () => state.user,
+        other: () => state.other,
+      })
+      flushTaskQueue()
+
+      state.user.name = 'Grace'
+      flushTaskQueue()
+      state.user.name = 'Katherine'
+      flushTaskQueue()
+      expect(pending).toHaveLength(2)
+
+      pending[1]!.reject(new Error('latest failed'))
+      await Promise.resolve()
+      await Promise.resolve()
+      pending[0]!.reject(new Error('older failed'))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+
+      failing = false
+      state.other = 1
+      flushTaskQueue()
+      expect(instance.data.user).toEqual({ name: 'Katherine' })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('keeps the newest value when a later setData throws after an earlier rejection', async () => {
+    const state = reactive({ user: { name: 'Ada' }, other: 0 })
+    const instance = createInstance(state)
+    const original = instance.setData.bind(instance)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let rejectPending: ((error: unknown) => void) | undefined
+    let mode: 'async' | 'throw' | 'ok' = 'async'
+    instance.setData = (payload, callback) => {
+      if (mode === 'async') {
+        mode = 'throw'
+        return new Promise((_resolve, reject) => {
+          rejectPending = reject
+        })
+      }
+      if (mode === 'throw') {
+        mode = 'ok'
+        throw new Error('sync setData failed')
+      }
+      return original(payload, callback)
+    }
+
+    try {
+      const binding = bindData(instance, {
+        user: () => state.user,
+        other: () => state.other,
+      })
+      flushTaskQueue()
+
+      state.user.name = 'Grace'
+      flushTaskQueue()
+      rejectPending!(new Error('async failed'))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      state.user.name = 'Katherine'
+      flushTaskQueue()
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+
+      state.other = 1
+      flushTaskQueue()
+      expect(instance.data.user).toEqual({ name: 'Katherine' })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('does not treat the returned instance as a thenable', async () => {
+    const state = reactive({ count: 0 })
+    const instance = createInstance(state)
+    const thenSpy = vi.fn()
+    instance.then = thenSpy
+    instance.setData = () => instance
+
+    const binding = bindData(instance, { count: () => state.count })
+    state.count = 1
+    flushTaskQueue()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(thenSpy).not.toHaveBeenCalled()
     binding.dispose()
   })
 

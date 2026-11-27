@@ -222,6 +222,13 @@ export function defineStore<T extends object>(
     const onError =
       subscribeOptions.onError ??
       ((error: unknown) => reportError(error, '$subscribe subscriber'))
+    const handleError = (error: unknown): void => {
+      try {
+        onError(error)
+      } catch (handlerError) {
+        reportError(handlerError, '$subscribe onError')
+      }
+    }
 
     const select = (): unknown => {
       if (typeof subscribeOptions.selector === 'function') {
@@ -253,7 +260,7 @@ export function defineStore<T extends object>(
         try {
           callback(latest, oldValue)
         } catch (error) {
-          onError(error)
+          handleError(error)
         }
       })
       if (getMutationEpoch() !== epoch) scheduleRecheck()
@@ -282,7 +289,7 @@ export function defineStore<T extends object>(
         try {
           next = untrack(() => snapshot(select()))
         } catch (error) {
-          onError(error)
+          handleError(error)
           return
         }
         if (deepEqual(next, latest)) return
@@ -306,7 +313,7 @@ export function defineStore<T extends object>(
               try {
                 callback(next, undefined)
               } catch (error) {
-                onError(error)
+                handleError(error)
               }
             })
             if (getMutationEpoch() !== epoch) scheduleRecheck()
@@ -332,7 +339,7 @@ export function defineStore<T extends object>(
         // Treat the failed run as past the initial baseline so the next valid
         // snapshot is still delivered to the subscriber.
         first = false
-        onError(error)
+        handleError(error)
       }
     })
 
@@ -444,9 +451,31 @@ export function defineStore<T extends object>(
     getOwnPropertyDescriptor(target, key) {
       const own = Reflect.getOwnPropertyDescriptor(target, key)
       if (own !== undefined) return own
+      if (typeof key === 'symbol') return undefined
+      if (SPECIAL_KEYS.has(key)) {
+        return {
+          configurable: true,
+          enumerable: false,
+          get() {
+            return specials[key]
+          },
+        }
+      }
+      const writable = stateSignals.has(key)
+      if (!writable && !getters.has(key) && !actions.has(key)) {
+        return undefined
+      }
       return {
         configurable: true,
-        enumerable: typeof key !== 'string' || !SPECIAL_KEYS.has(key),
+        enumerable: true,
+        get() {
+          return (store as Record<PropertyKey, unknown>)[key]
+        },
+        set: writable
+          ? (value: unknown) => {
+              ;(store as Record<PropertyKey, unknown>)[key] = value
+            }
+          : undefined,
       }
     },
   })

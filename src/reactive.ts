@@ -193,6 +193,12 @@ function getArrayProperty(node: ReactiveNode, key: PropertyKey): unknown {
     return descriptor.value
   }
 
+  if (!Object.prototype.hasOwnProperty.call(raw, key) && key in raw) {
+    // Inherited array members (notably `__proto__`) must keep their real
+    // identity instead of being wrapped as reactive state.
+    return Reflect.get(raw, key, node.proxy)
+  }
+
   const value = (raw as unknown as Record<PropertyKey, unknown>)[key]
   if (typeof value === 'function') {
     return value
@@ -288,9 +294,14 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
     if (node.accessors?.has(key)) {
       const descriptor = Object.getOwnPropertyDescriptor(node.raw, key)
       if (descriptor?.set === undefined) return false
-      return batch(() =>
-        Reflect.set(node.raw as object, key, rawValue, node.proxy),
-      )
+      return batch(() => {
+        const applied = Reflect.set(node.raw as object, key, rawValue, node.proxy)
+        if (applied) {
+          bumpAccessorVersion(node)
+          bumpVersion(node)
+        }
+        return applied
+      })
     }
 
     const existed = Object.prototype.hasOwnProperty.call(node.raw, key)

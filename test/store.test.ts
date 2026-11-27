@@ -404,6 +404,28 @@ describe('defineStore', () => {
     expect(onError).toHaveBeenCalledTimes(1)
   })
 
+  it('contains errors thrown by a subscriber onError handler', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = createCounter()
+    store.$subscribe(
+      () => {
+        throw new Error('boom')
+      },
+      {
+        onError: () => {
+          throw new Error('handler failed')
+        },
+      },
+    )
+
+    expect(() => store.increment()).not.toThrow()
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('$subscribe onError'),
+      expect.any(Error),
+    )
+    errorSpy.mockRestore()
+  })
+
   it('reports selector errors and recovers', () => {
     const store = createCounter()
     const onError = vi.fn()
@@ -579,6 +601,31 @@ describe('defineStore', () => {
     )
     expect('double' in store).toBe(true)
     expect('missing' in store).toBe(false)
+  })
+
+  it('exposes live property descriptors for store members', () => {
+    const store = createCounter()
+    const count = Object.getOwnPropertyDescriptor(store, 'count')
+    expect(count).toMatchObject({
+      configurable: true,
+      enumerable: true,
+    })
+    expect(count?.get?.()).toBe(0)
+    count?.set?.(2)
+    expect(store.count).toBe(2)
+
+    const double = Object.getOwnPropertyDescriptor(store, 'double')
+    expect(double?.get?.()).toBe(4)
+    expect(double?.set).toBeUndefined()
+
+    const increment = Object.getOwnPropertyDescriptor(store, 'increment')
+    expect(increment?.get?.()).toBe(store.increment)
+    expect(increment?.set).toBeUndefined()
+
+    expect(Object.getOwnPropertyDescriptor(store, '$state')).toMatchObject({
+      enumerable: false,
+    })
+    expect(Object.getOwnPropertyDescriptor(store, 'missing')).toBeUndefined()
   })
 
   it('tracks deep reads made through a getter', () => {

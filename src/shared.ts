@@ -16,6 +16,20 @@ export interface BindingRecord {
   dispose(): void
 }
 
+/**
+ * The subset of the alien-signals runtime that must be shared between
+ * duplicate copies of westate. Signal and effect functions carry the runtime's
+ * module-local dependency graph, so sharing only the node maps is not enough.
+ */
+export interface AlienRuntime {
+  signal(...args: unknown[]): unknown
+  computed(getter: (...args: unknown[]) => unknown): () => unknown
+  effect(fn: () => unknown): () => void
+  startBatch(): void
+  endBatch(): void
+  setActiveSub(sub: unknown): unknown
+}
+
 export interface ReactiveNode {
   raw: Record<PropertyKey, unknown> | unknown[]
   proxy: object
@@ -48,6 +62,8 @@ export interface SharedState {
   taskQueue: Array<() => void>
   taskScheduled: boolean
   devMode: boolean
+  /** Shared alien-signals runtime; whichever copy loads first provides it. */
+  alienRuntime?: AlienRuntime
   /** Monotonic counter bumped on every observed state write. */
   mutationEpoch: number
 }
@@ -114,6 +130,15 @@ export function getShared(): SharedState {
     }
   }
   return shared
+}
+
+/**
+ * Returns the one alien-signals runtime shared by every westate copy on this
+ * host. `fallback` is only installed by the first copy to initialise.
+ */
+export function getAlienRuntime(fallback: AlienRuntime): AlienRuntime {
+  const shared = getShared()
+  return (shared.alienRuntime ??= fallback)
 }
 
 /** Marks observable state as changed. Cheap enough for every write path. */
