@@ -2,6 +2,8 @@
 
 本文说明 `westate` 的内部结构、关键取舍与性能边界。
 
+> 本文面向仓库贡献者，不随 npm 包发布。文中的 `toRaw()`、`isReactive()`、`Symbol.for(...)` 等都是内部实现，不构成公开 API。
+
 ## 1. 分层
 
 ```
@@ -10,13 +12,13 @@
 ├──────────────────────────────────────────────┤
 │ 内部连接器（不公开）                         │  初始数据、动作注入、绑定建立
 ├──────────────────────────────────────────────┤
-│ bindData（advanced）                         │  effect → 快照 → diff → setData
+│ bindData（westate）                          │  effect → 快照 → diff → setData
 ├──────────────────────────────────────────────┤
 │ defineStore（setup）                         │  signal / computed / action / 订阅
 ├──────────────────────────────────────────────┤
 │ signal / computed（主入口包装）              │  品牌、自动 reactive、只读派生
 ├──────────────────────────────────────────────┤
-│ reactive（advanced）                         │  代理图 + 属性级 signal
+│ reactive（内部）                             │  代理图 + 属性级 signal
 ├──────────────────────────────────────────────┤
 │ alien-signals                                │  push-pull 响应式内核
 └──────────────────────────────────────────────┘
@@ -37,6 +39,9 @@ interface ReactiveNode {
   keyVersion: number       // 键集合变化 +1
   keySignal: Signal<number>
   values?: Map<PropertyKey, Signal<unknown>>  // 普通对象：属性级信号
+  accessorValues?: Map<PropertyKey, () => unknown> // 访问器：惰性 computed
+  accessorVersion: number  // 访问器重定义/删除 +1
+  accessorVersionSignal?: Signal<number>
   accessors?: Set<PropertyKey>                // getter/setter 属性
   lockedKeys?: Set<PropertyKey>               // $state 的冻结顶层键
 }
@@ -58,14 +63,28 @@ interface ReactiveNode {
 
 额外追踪节点版本是有意的取舍：让「把整个子对象作为选择结果」的绑定保持正确。代价是读取兄弟字段的效果可能被唤醒；但绑定层会做快照 `deepEqual`，值未变就不会 `setData`。
 
+不可配置且只读的数据属性（`Object.freeze()`、`writable: false` + `configurable: false`）直接返回 `descriptor.value`，不再包装子代理：Proxy 不变量禁止对这类属性返回不同值，而它们本身也无法重新赋值，跳过追踪不会丢失响应性。读取冻结对象内部的可变引用时按 raw 值处理，需要深层响应式时请保持对象可变，或只冻结不需要追踪的常量。
+
+### 访问器
+
+getter 被包成惰性 `computed`，以代理为 `this` 调用，因此只订阅 getter 实际读取的字段；`accessorVersionSignal` 负责在访问器被重定义或删除时使旧的 computed 失效。
+
+setter 通过 `Reflect.set(raw, key, value, proxy)` 调用，`this` 是代理，setter 内部的 `this.x = ...` 会继续走写陷阱并更新属性信号，不会绕过响应式。
+
+对象读取后如果返回值仍是可代理对象，`getAccessorValue()` 会在 computed 外再调用一次 `wrapValue()`，直接订阅子节点版本。这样即使 getter 每次返回同一个对象，嵌套修改也能唤醒 effect；这是 alien-signals 的 computed「返回值不变则不传播」语义下必须做的补偿。
+
 ### 数组
 
 数组不为每个索引建信号，而是使用整个数组的 `version`：
 
 - 任意读写索引、`length`、迭代都会追踪版本；
 - `push/splice/sort/...` 包裹为一次批量「修改 + 版本 +1」；
+- `delete list[i]`、`Object.defineProperty(list, i, ...)` 同样会更新版本和键集合；
 - 元素为对象时，返回元素代理并追踪元素版本，因此修改 `list[1].title` 只唤醒读取该元素的 effect；
 - `map/filter/...` 在代理上执行，回调收到代理元素；
+- `includes/indexOf/lastIndexOf` 先在代理上查找，未命中时再按 `toRaw()` 在 raw 数组上回查，因此 `list.includes(rawObject)` 也能命中；
+- 冻结数组（`Object.freeze([...])`）的元素同样按 raw 值返回，满足 Proxy 不变量；
+- `pop/shift` 返回被移除元素的代理，`splice` 返回的元素也是代理，`sort/reverse/fill/copyWithin` 返回数组代理本身；
 - 自定义 `Symbol.iterator` 保证 `for...of` 也返回代理。
 
 数组整体版本化避免了 `splice` 后索引信号搬移/失效的复杂性与错误。
@@ -73,6 +92,8 @@ interface ReactiveNode {
 ### 写入批处理
 
 一次属性写入可能同时更新 `keySignal` 与 `versionSignal`。如果不加批量，第一个信号会立即刷新 effect，随后第二个信号再次刷新，导致一次写入触发两次执行。所有写陷阱都包在 `batch()` 中，保证一次逻辑写入只刷新一次。
+
+每次实际写入还会递增共享的 `mutationEpoch`。`$subscribe({ flush: 'sync' })` 用它检测「回调内部又写了 state」：alien-signals 不会在 effect 执行期间重入自身，订阅因此会在微任务里补一次快照与通知；连续自写超过 100 次会停止补发并在开发模式告警。
 
 ### 锁定键
 
@@ -88,13 +109,13 @@ interface ReactiveNode {
 
 主入口导出的 `signal` / `computed` 不是 alien-signals 的原始函数，而是薄包装：
 
-- `signal(value)`：普通对象/数组在创建与每次写入时经过 `reactive()`；`markRaw()` 退出；`Date` / `Map` / 类实例原样保存。
+- `signal(value)`：普通对象/数组在创建与每次写入时经过 `reactive()`；`Date` / `Map` / 类实例原样保存。
 - `computed(getter)`：返回带 `COMPUTED_BRAND` 的函数。
 - `signal` 返回带 `SIGNAL_BRAND` 的函数。
 
 内部 `src/reactivity.ts` 仍直接使用 alien-signals 的原始 `signal` / `computed`。这一点很重要：`reactive()` 的属性信号、版本信号必须存原始值，不能走公开包装，否则会出现双层代理。
 
-品牌使用 `Symbol.for('westate.signal')` / `Symbol.for('westate.computed')`，因此多份库副本、不同入口之间仍能识别。`defineStore` 分类时先看 signal 品牌，再看 computed 品牌，最后才把普通函数当 action。
+品牌使用 `Symbol.for('westate.signal')` / `Symbol.for('westate.computed')`，因此多份库副本之间仍能识别。`defineStore` 分类时先看 signal 品牌，再看 computed 品牌，最后才把普通函数当 action。
 
 品牌也是类型层判别依据：
 
@@ -109,9 +130,9 @@ V extends Signal<infer T> ? T
 
 ## 4. setup store
 
-`defineStore(id, setup)` 的流程：
+`defineStore(setup)` 的流程：
 
-1. 校验 `id` 非空、`setup` 是函数；
+1. 校验 `setup` 是函数；
 2. 同步执行 setup 一次；
 3. 遍历返回对象（`Reflect.ownKeys`）：
    - signal → `stateSignals: Map<string, Signal>`
@@ -123,7 +144,7 @@ V extends Signal<infer T> ? T
 
 store Proxy：
 
-- 读：`$id` / `$disposed` → getter → action（缓存包装）→ state 信号 → `$state` 等内置成员；
+- 读：内置成员（`$state` / `$subscribe`）→ getter → action（缓存包装）→ state 信号；
 - 写：只允许 state 键；getter/action/内置成员/未知键一律告警并忽略；
 - `ownKeys` 汇总 state / getter / action / 内置成员；
 - `Object.keys` 只枚举 state / getter / action（内置成员 descriptor 为非 enumerable），避免 `{...store}` 把函数带进页面 data。
@@ -140,10 +161,10 @@ const action = (...args) => batch(() => definition.apply(undefined, args))
 
 - `isReactive($state) === true`，可以直接传给 `reactive()` / `signal()` 而不二次包裹；
 - `snapshot($state)` 能正常深拷贝；
-- `toRaw($state)` 返回带 accessor 的 target，已有键的写入仍会落回信号；新增顶层键会绕过代理，属于底层逃生口；
+- 内部 `toRaw($state)` 返回带 accessor 的 target，已有键的写入仍会落回信号；新增顶层键会绕过代理，属于内部逃生口，不对外暴露；
 - 未知顶层键可被 `lockedKeys` 拦截。
 
-没有 `$reset`：初始快照不再缓存，重置由 setup 内的自定义 action 表达。
+没有 `$id` / `$patch` / `$dispose` / `$disposed` / `$reset`：store 是模块单例，订阅清理由 `$subscribe()` 返回的 stop 负责，重置由 setup 内的自定义 action 表达。
 
 ## 5. 绑定与 setData
 
@@ -194,17 +215,17 @@ flush（microtask）→ diff(lastSent, pending) → 一次 setData({ count: 2 })
 
 缓存基线 `lastSent` 表示「页面当前应持有的数据」，与 store 快照相互独立。
 
-### 5.4 分片与失败恢复
+### 5.4 失败恢复
 
-小程序单次 `setData` 上限约 1 MB。默认按 512 KiB 估算（UTF-8 字节）分片；单个条目超限时告警但仍尝试发送。
+`setData` 的体积上限（约 1 MB）由小程序运行时执行，库不做预检、估算或分片。
 
 同步异常（数据过大、实例失效）会：
 
 1. 把本次涉及的键标记为「未知基线」；
-2. 调用 `onError`；
+2. 通过 `reportError` 打印错误（始终 `console.error`）；
 3. 下一次 flush 对这些键发送完整值。
 
-也可以主动调用 `binding.refresh()` 强制全量重发。
+失败后的全量重发由下一次 flush 自动完成，不提供手动刷新 API。
 
 ## 6. 生命周期
 
@@ -262,14 +283,26 @@ Page(options) -> options.store ? 内部连接器(options) : options -> 原 Page
 - `effect` 驱动绑定与订阅；
 - `startBatch` / `endBatch` 保证写入原子性。
 
-alien-signals 作为运行时依赖被外部化，不会内联进每个入口；小程序「构建 npm」会把它一并放入 `miniprogram_npm`。三个入口因此共享同一个 alien-signals 实例。
+ESM 产物把 alien-signals 保持为外部依赖，便于多份模块共享同一信号运行时；CJS 产物则内联 alien-signals，避免微信「构建 npm」在解析只有 `exports`、没有 `main` 的依赖时失败。两条入口实现同一套公开 API。
 
-本库不再要求用户直接导入 alien-signals 来获得 `signal` / `computed`；主入口提供带品牌、自动 `reactive()` 的版本。`effect` 等底层工具仍可直接使用 alien-signals（它是运行时依赖）。
+本库不再要求用户直接导入 alien-signals 来获得 `signal` / `computed`；主入口提供带品牌、自动 `reactive()` 的版本。Node/ESM 消费者仍可直接使用 alien-signals；小程序 CJS 用户无需额外安装或解析它。
 
-由于 `index` / `advanced` / `persist` 是分别构建的入口，响应式节点表、调度队列、devMode 等可变状态放在 `Symbol.for('westate.shared.v1')` 对应的全局单例中（见 `src/shared.ts`）。品牌也使用 `Symbol.for`，确保跨入口/重复副本可识别。
+响应式节点表、调度队列、devMode、页面/组件绑定等可变状态放在 `Symbol.for('westate.shared.v1')` 对应的宿主全局单例中（见 `src/shared.ts`）。host 按 `globalThis` → `global` → `self` → `window` 回退，最后才使用 `Function('return this')`，兼容未暴露 `globalThis` 的旧基础库；host 不可扩展时退化为模块内单例。品牌也使用 `Symbol.for`，确保重复副本可识别。自动绑定 handle 不再挂到页面实例的公开 symbol 上，而是存进共享 `WeakMap`，只供生命周期内部查找和释放；手动 `bindData()` 的返回值仍由调用方管理。
 
-## 10. 入口分层
+## 10. 异步持久化
 
-- 主入口 `westate`：`defineStore`、`defineConfig`、`signal`、`computed`、`batch`、`reactive`、`snapshot`。这是常规应用需要的全部运行时 API。
-- `westate/advanced`：`reactive` 家族、`markRaw` / `toRaw` / `isReactive`、`bindData`、`getBinding`、`batch`、`flushTaskQueue`。
-- `westate/persist`：持久化。
+`persistStore()` 是异步函数，返回 `Promise<PersistHandle>`。恢复顺序是：`await storage.get()` → 解析信封 → 解码数据 → `await migrate()`（可选）→ `await apply()` 或自动写回 → 建立订阅。恢复失败会交给 `onError`，然后以默认状态继续订阅，但自动写入保持关闭（`handle.restored === false`），避免默认值覆盖可能仍可恢复的旧数据；`clear()` 成功后重新允许写入。
+
+`PersistStorage` 的 `get` / `set` / `remove` 允许同步或异步返回，内部统一 `await`。默认适配器优先使用微信异步 API，其次 `wx.*StorageSync`、`localStorage`、内存。
+
+写入使用单队列 + latest-wins：同一时间只有一个 `set` 在途，期间只保留最新快照；`flush()` 等待队列排空。`stop()` 先停止订阅再 flush；`clear()` 取消尚未开始的待写值，等待在途写入后再 `remove`。三个 handle 方法都返回 Promise，错误走 `onError`。
+
+`selector` 必须同步，因为它在 effect 内执行；返回 thenable 会被拒绝并报告。使用 `selector` 时必须提供 `apply`，否则无法自动恢复。`migrate` / `apply` 位于恢复阶段，可以返回 Promise。
+
+`paths` 在写入前会验证根键存在，并在 `setByPath()` 后回读比较；根键缺失或写入被锁定代理忽略时按恢复失败处理，避免后续 latest-wins 写入把旧数据覆盖成 `undefined`。
+
+写入前会对快照做 JSON 安全编码：`undefined`、`NaN`、`±Infinity`、`-0` 和 `Date` 通过标记对象保留，普通原始值原样写入，`Map` / `Set` / 类实例 / 函数等不可编码值直接报错。若用户对象的键恰好是标记键 `__westate_type__`，整个对象会被包一层 `{ __westate_type__: 'object', value: entries }`，避免误判。
+
+## 11. 入口
+
+`westate` 是唯一公开入口，导出 `defineStore`、`defineConfig`、`signal`、`computed`、`snapshot`、`bindData` 和 `persistStore`。`batch`、`markRaw`、`getBinding`、`reactive`、`toRaw`、`isReactive`、`flushTaskQueue` 只作为内部实现存在；代理图与调度队列的细节见本文与 `src/`。

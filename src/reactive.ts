@@ -1,16 +1,12 @@
 import { isPlainObject } from './equal'
 import { isDevMode, warn } from './env'
-import { batch, signal, type Signal } from './reactivity'
-import { getShared, type ReactiveNode } from './shared'
-
-/** Returns the raw object behind a reactive proxy. */
-export const RAW: unique symbol = Symbol.for('westate.raw')
-/** Brand used to detect reactive proxies without triggering traps. */
-export const IS_REACTIVE: unique symbol = Symbol.for('westate.isReactive')
+import { batch, computed, signal, type Signal } from './reactivity'
+import { bumpMutationEpoch, getShared, type ReactiveNode } from './shared'
 
 export type Reactive<T> = T
 
 const { proxyNode, rawNode, markedRaw } = getShared()
+const ACCESSOR_CHANGED = Symbol('westate.accessorChanged')
 
 const ARRAY_MUTATORS = new Set<PropertyKey>([
   'push',
@@ -57,10 +53,20 @@ export function markRaw<T>(value: T): T {
 
 function bumpVersion(node: ReactiveNode): void {
   node.versionSignal(++node.version)
+  bumpMutationEpoch()
 }
 
 function bumpKeys(node: ReactiveNode): void {
   node.keySignal(++node.keyVersion)
+}
+
+function bumpAccessorVersion(node: ReactiveNode): void {
+  const versionSignal = (node.accessorVersionSignal ??= signal(0))
+  versionSignal(++node.accessorVersion)
+}
+
+function trackAccessorVersion(node: ReactiveNode): void {
+  ;(node.accessorVersionSignal ??= signal(0))()
 }
 
 function getValueSignal(
@@ -87,7 +93,10 @@ function lockWarning(key: PropertyKey): void {
 }
 
 function wrapValue(value: unknown): unknown {
-  if (isObservable(value) && !markedRaw.has(value)) {
+  if (
+    isObservable(value) &&
+    !markedRaw.has(toRawValue(value) as object)
+  ) {
     const child = getNode(value)
     // Track deep changes: reading `state.user` must react to `state.user.name`.
     child.versionSignal()
@@ -96,16 +105,34 @@ function wrapValue(value: unknown): unknown {
   return value
 }
 
+function getAccessorValue(node: ReactiveNode, key: PropertyKey): unknown {
+  const values = (node.accessorValues ??= new Map())
+  let accessor = values.get(key)
+  if (accessor === undefined) {
+    accessor = computed(() => {
+      trackAccessorVersion(node)
+      return Reflect.get(node.raw as object, key, node.proxy)
+    })
+    values.set(key, accessor)
+  }
+  // alien-signals' computed only propagates when its return value changes.
+  // Wrap outside the computed so object results also subscribe to the child
+  // node version directly from the effect.
+  return wrapValue(accessor())
+}
+
+function wrapArrayResult(node: ReactiveNode, result: unknown): unknown {
+  if (result === null || typeof result !== 'object') return result
+  if (!Array.isArray(result)) return wrapValue(result)
+  if (result === node.raw) return node.proxy
+  return result.map((value) => wrapValue(value))
+}
+
 function getArrayProperty(node: ReactiveNode, key: PropertyKey): unknown {
   const raw = node.raw as unknown[]
 
   if (key === Symbol.iterator) {
-    return function* iterator() {
-      for (let i = 0; i < raw.length; i++) {
-        node.versionSignal()
-        yield wrapValue(raw[i])
-      }
-    }
+    return raw[Symbol.iterator]
   }
 
   if (key === 'length') {
@@ -114,22 +141,61 @@ function getArrayProperty(node: ReactiveNode, key: PropertyKey): unknown {
   }
 
   if (ARRAY_MUTATORS.has(key)) {
-    return (...args: unknown[]) => {
-      return batch(() => {
-        const result = (Array.prototype as unknown as Record<
-          PropertyKey,
-          (...values: unknown[]) => unknown
-        >)[key]!.apply(node.raw, args.map(toRawValue))
-        bumpVersion(node)
-        bumpKeys(node)
-        return result
-      })
+    const cache = (node.arrayMutators ??= new Map())
+    let mutator = cache.get(key)
+    if (mutator === undefined) {
+      mutator = (...args: unknown[]) =>
+        batch(() => {
+          const result = (Array.prototype as unknown as Record<
+            PropertyKey,
+            (...values: unknown[]) => unknown
+          >)[key]!.apply(node.raw, args.map(toRawValue))
+          bumpVersion(node)
+          bumpKeys(node)
+          return wrapArrayResult(node, result)
+        })
+      cache.set(key, mutator)
     }
+    return mutator
+  }
+
+  if (key === 'includes' || key === 'indexOf' || key === 'lastIndexOf') {
+    const cache = (node.arrayMutators ??= new Map())
+    let lookup = cache.get(key)
+    if (lookup === undefined) {
+      lookup = (...args: unknown[]) => {
+        node.versionSignal()
+        const method = (
+          Array.prototype as unknown as Record<
+            PropertyKey,
+            (...values: unknown[]) => unknown
+          >
+        )[key]!
+        const result = method.apply(node.proxy, args)
+        return result === (key === 'includes' ? false : -1)
+          ? method.apply(node.raw, [toRawValue(args[0]), ...args.slice(1)])
+          : result
+      }
+      cache.set(key, lookup)
+    }
+    return lookup
+  }
+
+  const descriptor = Object.getOwnPropertyDescriptor(raw, key)
+  if (
+    descriptor !== undefined &&
+    'value' in descriptor &&
+    descriptor.configurable === false &&
+    descriptor.writable === false
+  ) {
+    // Proxy invariants forbid returning a wrapped value for frozen properties.
+    // They can never change, so skipping the child proxy loses no reactivity.
+    return descriptor.value
   }
 
   const value = (raw as unknown as Record<PropertyKey, unknown>)[key]
   if (typeof value === 'function') {
-    return (...args: unknown[]) => Reflect.apply(value, node.proxy, args)
+    return value
   }
 
   node.versionSignal()
@@ -144,14 +210,10 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
       return Reflect.get(target, key, receiver)
     }
 
-    if (key === RAW) return node.raw
-    if (key === IS_REACTIVE) return true
     if (node.isArray) return getArrayProperty(node, key)
-    if (typeof key === 'symbol') {
-      return Reflect.get(node.raw as object, key, node.raw as object)
-    }
 
-    if (!Object.prototype.hasOwnProperty.call(node.raw, key)) {
+    const descriptor = Object.getOwnPropertyDescriptor(node.raw, key)
+    if (descriptor === undefined) {
       const prototype = Object.getPrototypeOf(node.raw)
       if (prototype !== null && key in prototype) {
         return Reflect.get(node.raw as object, key, node.proxy)
@@ -162,8 +224,15 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
     }
 
     if (node.accessors?.has(key)) {
-      node.versionSignal()
-      return Reflect.get(node.raw as object, key, node.proxy)
+      return getAccessorValue(node, key)
+    }
+
+    if (
+      'value' in descriptor &&
+      descriptor.configurable === false &&
+      descriptor.writable === false
+    ) {
+      return descriptor.value
     }
 
     return wrapValue(getValueSignal(node, key)())
@@ -200,26 +269,28 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
       if (typeof key === 'symbol') {
         return batch(() => {
           Reflect.set(raw as object, key, rawValue, raw as object)
+          bumpKeys(node)
           bumpVersion(node)
           return true
         })
       }
       const previousLength = raw.length
-      if (Object.is(raw[key as unknown as number], rawValue)) return true
+      const existed = Object.prototype.hasOwnProperty.call(raw, key)
+      if (existed && Object.is(raw[key as unknown as number], rawValue)) return true
       return batch(() => {
         raw[key as unknown as number] = rawValue
         bumpVersion(node)
-        if (raw.length !== previousLength) bumpKeys(node)
+        if (!existed || raw.length !== previousLength) bumpKeys(node)
         return true
       })
     }
 
-    if (typeof key === 'symbol') {
-      return batch(() => {
-        Reflect.set(node.raw as object, key, rawValue, node.raw as object)
-        bumpVersion(node)
-        return true
-      })
+    if (node.accessors?.has(key)) {
+      const descriptor = Object.getOwnPropertyDescriptor(node.raw, key)
+      if (descriptor?.set === undefined) return false
+      return batch(() =>
+        Reflect.set(node.raw as object, key, rawValue, node.proxy),
+      )
     }
 
     const existed = Object.prototype.hasOwnProperty.call(node.raw, key)
@@ -227,7 +298,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
     return batch(() => {
       ;(node.raw as Record<PropertyKey, unknown>)[key] = rawValue
-      node.values!.get(key)?.(rawValue)
+      node.values?.get(key)?.(rawValue)
       if (!existed) bumpKeys(node)
       bumpVersion(node)
       return true
@@ -243,17 +314,29 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
       return true
     }
 
-    if (typeof key === 'symbol') {
-      const deleted = Reflect.deleteProperty(node.raw as object, key)
-      if (deleted) bumpVersion(node)
-      return deleted
+    if (node.isArray) {
+      if (!Object.prototype.hasOwnProperty.call(node.raw, key)) return true
+      return batch(() => {
+        const deleted = Reflect.deleteProperty(node.raw as object, key)
+        if (deleted) {
+          bumpKeys(node)
+          bumpVersion(node)
+        }
+        return deleted
+      })
     }
     if (!Object.prototype.hasOwnProperty.call(node.raw, key)) return true
 
+    const wasAccessor = node.accessors?.has(key) ?? false
     return batch(() => {
-      delete (node.raw as Record<PropertyKey, unknown>)[key]
-      node.accessors?.delete(key)
-      node.values!.get(key)?.(undefined)
+      const deleted = Reflect.deleteProperty(node.raw as object, key)
+      if (!deleted) return false
+      if (wasAccessor) {
+        node.accessors?.delete(key)
+        node.accessorValues?.delete(key)
+        bumpAccessorVersion(node)
+      }
+      node.values?.get(key)?.(undefined)
       bumpKeys(node)
       bumpVersion(node)
       return true
@@ -293,37 +376,65 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
       return false
     }
 
-    const existed = Object.prototype.hasOwnProperty.call(node.raw, key)
-    const success = Reflect.defineProperty(node.raw, key, descriptor)
-    if (!success) return false
-    if (descriptor.get !== undefined) {
-      ;(node.accessors ??= new Set()).add(key)
-      node.values!.delete(key)
+    if (node.isArray) {
+      const raw = node.raw as unknown[]
+      const previousLength = raw.length
+      const existed = Object.prototype.hasOwnProperty.call(raw, key)
+      const success = Reflect.defineProperty(raw as object, key, descriptor)
+      if (!success) return false
       return batch(() => {
         bumpVersion(node)
+        if (!existed || raw.length !== previousLength) bumpKeys(node)
         return true
       })
     }
-    if ('value' in descriptor) {
-      node.accessors?.delete(key)
+
+    const existed = Object.prototype.hasOwnProperty.call(node.raw, key)
+    const wasAccessor = node.accessors?.has(key) ?? false
+    const success = Reflect.defineProperty(node.raw, key, descriptor)
+    if (!success) return false
+    const resulting = Object.getOwnPropertyDescriptor(node.raw, key)
+    if (resulting === undefined) return true
+    const isAccessor =
+      resulting.get !== undefined || resulting.set !== undefined
+
+    if (isAccessor) {
       return batch(() => {
-        node.values!.get(key)?.(toRawValue(descriptor.value))
+        ;(node.accessors ??= new Set()).add(key)
+        node.values?.get(key)?.(ACCESSOR_CHANGED)
+        node.values?.delete(key)
+        node.accessorValues?.delete(key)
+        bumpAccessorVersion(node)
         if (!existed) bumpKeys(node)
         bumpVersion(node)
         return true
       })
     }
-    return true
+
+    return batch(() => {
+      if (wasAccessor) {
+        node.accessors?.delete(key)
+        node.accessorValues?.delete(key)
+        bumpAccessorVersion(node)
+      }
+      node.values?.get(key)?.(toRawValue(resulting.value))
+      if (!existed) bumpKeys(node)
+      bumpVersion(node)
+      return true
+    })
   },
 }
 
 function getNode(raw: object): ReactiveNode {
+  const proxied = proxyNode.get(raw)
+  if (proxied !== undefined) return proxied
+
   const existing = rawNode.get(raw)
   if (existing !== undefined) return existing
 
   let accessors: Set<PropertyKey> | undefined
   if (!Array.isArray(raw)) {
-    for (const key of Object.getOwnPropertyNames(raw)) {
+    for (const key of Reflect.ownKeys(raw)) {
       const descriptor = Object.getOwnPropertyDescriptor(raw, key)
       if (descriptor !== undefined && (descriptor.get || descriptor.set)) {
         ;(accessors ??= new Set()).add(key)
@@ -340,7 +451,11 @@ function getNode(raw: object): ReactiveNode {
     keyVersion: 0,
     keySignal: signal(0),
     values: Array.isArray(raw) ? undefined : new Map(),
+    accessorValues: undefined,
+    accessorVersion: 0,
+    accessorVersionSignal: undefined,
     accessors,
+    arrayMutators: undefined,
     lockedKeys: undefined,
   }
 
@@ -477,7 +592,11 @@ function cloneSnapshot(
   }
 
   if (raw instanceof Date) return new Date(raw.getTime())
-  return raw
+
+  const tag = Object.prototype.toString.call(raw).slice(8, -1)
+  throw new TypeError(
+    `[westate] State value at "${path || 'root'}" is a ${tag} and cannot be sent with setData; use plain objects, arrays, Date or primitives.`,
+  )
 }
 
 /**

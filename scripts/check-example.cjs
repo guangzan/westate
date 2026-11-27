@@ -5,30 +5,61 @@
  */
 const Module = require('node:module')
 const path = require('node:path')
+const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
 const npmDir = path.join(root, 'example/miniprogram/miniprogram_npm')
 const libDir = path.join(npmDir, 'westate')
-const alienDir = path.join(npmDir, 'alien-signals')
+const libEntry = path.join(libDir, 'index.js')
+const fs = require('node:fs')
 
-if (
-  !require('node:fs').existsSync(path.join(libDir, 'index.js')) ||
-  !require('node:fs').existsSync(path.join(alienDir, 'index.js'))
-) {
+if (!fs.existsSync(libEntry)) {
   console.error('Example dependencies missing. Run `pnpm example:prepare` first.')
   process.exit(1)
 }
 
-const originalResolve = Module._resolveFilename
-Module._resolveFilename = function resolve(request, ...args) {
-  if (request === 'westate') return path.join(libDir, 'index.js')
-  if (request === 'westate/advanced') return path.join(libDir, 'advanced.js')
-  if (request === 'westate/persist') return path.join(libDir, 'persist.js')
-  if (request === 'alien-signals') return path.join(alienDir, 'index.js')
-  return originalResolve.call(this, request, ...args)
+const libSource = fs.readFileSync(libEntry, 'utf8')
+if (/require\(['"]alien-signals['"]\)/.test(libSource)) {
+  console.error(
+    'CJS bundle still requires alien-signals; WeChat npm build may not resolve it.',
+  )
+  process.exit(1)
 }
 
-const { flushTaskQueue } = require(path.join(libDir, 'advanced.js'))
+function checkHostFallback() {
+  const module = { exports: {} }
+  const context = {
+    console,
+    module,
+    exports: module.exports,
+    setTimeout,
+    clearTimeout,
+  }
+  context.globalThis = undefined
+  vm.createContext(context)
+  vm.runInContext(libSource, context)
+  vm.runInContext(
+    `
+      const westate = module.exports
+      const store = westate.defineStore(() => ({ count: westate.signal(1) }))
+      store.count = 2
+      __westateFallback = westate.snapshot(store.$state).count === 2
+    `,
+    context,
+  )
+  if (context.__westateFallback !== true) {
+    throw new Error('CJS host fallback failed without globalThis')
+  }
+}
+
+const originalResolve = Module._resolveFilename
+Module._resolveFilename = function resolve(request, ...args) {
+  if (request === 'westate') return libEntry
+  if (request === 'alien-signals') {
+    throw new Error('CJS bundle must not require alien-signals')
+  }
+  return originalResolve.call(this, request, ...args)
+}
 
 function setByPath(target, pathValue, value) {
   const parts = pathValue.replace(/\[(\d+)\]/g, '.$1').split('.')
@@ -108,105 +139,111 @@ function assert(condition, message) {
   if (!condition) throw new Error(`Assertion failed: ${message}`)
 }
 
-// Stores load cleanly.
-const { counterStore } = requireFile('stores/counter.js')
-requireFile('stores/todos.js')
-requireFile('stores/user.js')
+function flushUpdates() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
 
-// Counter page.
-const counterOptions = load('pages/counter/index.js')
-assert(counterOptions.data.count === 0, 'counter initial data')
-assert(typeof counterOptions.onIncrement === 'function', 'counter action injected')
-const counter = instantiate(counterOptions)
-counterOptions.onLoad.call(counter)
-counter.onIncrement()
-counter.onIncrementFive()
-flushTaskQueue()
-assert(counter.data.count === 6, `counter count is ${counter.data.count}`)
-assert(counter.data.double === 12, `counter double is ${counter.data.double}`)
-assert(counter.$store !== undefined, 'page exposes $store')
-counterOptions.onUnload.call(counter)
+async function main() {
+  checkHostFallback()
 
-// Todos page.
-const todoOptions = load('pages/todos/index.js')
-assert(todoOptions.data.todos.length === 3, 'todo initial data')
-const todos = instantiate(todoOptions)
-todoOptions.onLoad.call(todos)
-todos.setData({ draft: '集成测试' })
-todos.onAdd()
-flushTaskQueue()
-assert(todos.data.todos.length === 4, `todo length is ${todos.data.todos.length}`)
-const added = todos.data.todos.find((item) => item.title === '集成测试')
-assert(added !== undefined, 'added todo present')
-todos.onToggle({ currentTarget: { dataset: { id: added.id } } })
-flushTaskQueue()
-assert(
-  todos.data.todos.find((item) => item.id === added.id).done === true,
-  'todo toggled',
-)
-todos.onFilter({ currentTarget: { dataset: { filter: 'done' } } })
-flushTaskQueue()
-assert(todos.data.todos.every((item) => item.done), 'done filter applied')
-todoOptions.onUnload.call(todos)
+  // Stores load cleanly.
+  const { counterStore } = requireFile('stores/counter.js')
+  requireFile('stores/todos.js')
+  requireFile('stores/user.js')
 
-// Profile page + shared component.
-const profileOptions = load('pages/profile/index.js')
-assert(profileOptions.data.name === 'Ada Lovelace', 'profile initial data')
-const profile = instantiate(profileOptions)
-profileOptions.onLoad.call(profile)
-profile.onFollow()
-flushTaskQueue()
-assert(profile.data.followers === 129, `profile followers ${profile.data.followers}`)
+  // Counter page.
+  const counterOptions = load('pages/counter/index.js')
+  assert(counterOptions.data.count === 0, 'counter initial data')
+  assert(
+    typeof counterOptions.onIncrement === 'function',
+    'counter action injected',
+  )
+  const counter = instantiate(counterOptions)
+  counterOptions.onLoad.call(counter)
+  counter.onIncrement()
+  counter.onIncrementFive()
+  await flushUpdates()
+  assert(counter.data.count === 6, `counter count is ${counter.data.count}`)
+  assert(counter.data.double === 12, `counter double is ${counter.data.double}`)
+  assert(counter.$store !== undefined, 'page exposes $store')
+  counterOptions.onUnload.call(counter)
 
-const cardOptions = load('components/user-card/index.js')
-const card = instantiate(cardOptions)
-cardOptions.lifetimes.attached.call(card)
-assert(card.data.name === 'Ada Lovelace', 'component shares store')
-card.onFollow()
-flushTaskQueue()
-assert(card.data.followers === 130, `component followers ${card.data.followers}`)
-assert(
-  profile.data.followers === 130,
-  'page observes component mutation',
-)
-cardOptions.lifetimes.detached.call(card)
-profileOptions.onUnload.call(profile)
+  // Todos page.
+  const todoOptions = load('pages/todos/index.js')
+  assert(todoOptions.data.todos.length === 3, 'todo initial data')
+  const todos = instantiate(todoOptions)
+  todoOptions.onLoad.call(todos)
+  todos.setData({ draft: '集成测试' })
+  todos.onAdd()
+  await flushUpdates()
+  assert(
+    todos.data.todos.length === 4,
+    `todo length is ${todos.data.todos.length}`,
+  )
+  const added = todos.data.todos.find((item) => item.title === '集成测试')
+  assert(added !== undefined, 'added todo present')
+  todos.onToggle({ currentTarget: { dataset: { id: added.id } } })
+  await flushUpdates()
+  assert(
+    todos.data.todos.find((item) => item.id === added.id).done === true,
+    'todo toggled',
+  )
+  todos.onFilter({ currentTarget: { dataset: { filter: 'done' } } })
+  await flushUpdates()
+  assert(todos.data.todos.every((item) => item.done), 'done filter applied')
+  todoOptions.onUnload.call(todos)
 
-// The advanced entry must share one alien-signals instance with the main
-// entry, otherwise batch() would not coalesce store writes.
-const { batch } = require(path.join(libDir, 'advanced.js'))
-let notifications = 0
-const stop = counterStore.$subscribe(() => {
-  notifications += 1
+  // Profile page + shared component.
+  const profileOptions = load('pages/profile/index.js')
+  assert(profileOptions.data.name === 'Ada Lovelace', 'profile initial data')
+  const profile = instantiate(profileOptions)
+  profileOptions.onLoad.call(profile)
+  profile.onFollow()
+  await flushUpdates()
+  assert(
+    profile.data.followers === 129,
+    `profile followers ${profile.data.followers}`,
+  )
+
+  const cardOptions = load('components/user-card/index.js')
+  const card = instantiate(cardOptions)
+  cardOptions.lifetimes.attached.call(card)
+  assert(card.data.name === 'Ada Lovelace', 'component shares store')
+  card.onFollow()
+  await flushUpdates()
+  assert(card.data.followers === 130, `component followers ${card.data.followers}`)
+  assert(profile.data.followers === 130, 'page observes component mutation')
+  cardOptions.lifetimes.detached.call(card)
+  profileOptions.onUnload.call(profile)
+
+  // persistStore must observe the same store runtime as the rest of the bundle.
+  const { persistStore } = require(path.join(libDir, 'index.js'))
+  const storageData = new Map()
+  const persistHandle = await persistStore(counterStore, {
+    key: 'check',
+    storage: {
+      get: (key) => storageData.get(key) ?? null,
+      set: (key, value) => storageData.set(key, value),
+      remove: (key) => storageData.delete(key),
+    },
+    selector: (state) => state.count,
+    apply: (state, saved) => {
+      if (typeof saved === 'number') state.count = saved
+    },
+    debounce: 0,
+  })
+  counterStore.count = 30
+  await persistHandle.flush()
+  assert(
+    JSON.parse(storageData.get('check')).d === 30,
+    `persist saved ${storageData.get('check')}`,
+  )
+  await persistHandle.stop()
+
+  console.log('Example integration check passed.')
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
 })
-batch(() => {
-  counterStore.count = 10
-  counterStore.count = 20
-})
-stop()
-assert(
-  notifications === 1,
-  `cross-entry batch produced ${notifications} notifications`,
-)
-
-// persistStore lives in its own bundle but must observe the main entry's store.
-const { persistStore } = require(path.join(libDir, 'persist.js'))
-const storageData = new Map()
-const persistHandle = persistStore(counterStore, {
-  key: 'check',
-  storage: {
-    get: (key) => storageData.get(key) ?? null,
-    set: (key, value) => storageData.set(key, value),
-    remove: (key) => storageData.delete(key),
-  },
-  selector: (store) => store.count,
-  debounce: 0,
-})
-counterStore.count = 30
-assert(
-  JSON.parse(storageData.get('check')).d === 30,
-  `cross-entry persist saved ${storageData.get('check')}`,
-)
-persistHandle.stop()
-
-console.log('Example integration check passed.')

@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createInstance } from './helpers'
 
 afterEach(() => {
   vi.resetModules()
 })
 
 describe('cross-entry runtime', () => {
+  it('resolves a host global object without an unguarded globalThis read', async () => {
+    vi.resetModules()
+    const { getHost } = await import('../src/shared')
+    expect(getHost()).toBe(globalThis)
+  })
+
   it('shares the task queue between module instances', async () => {
     vi.resetModules()
     const producer = await import('../src/scheduler')
@@ -52,7 +59,25 @@ describe('cross-entry runtime', () => {
     const second = await import('../src/store')
 
     const count = first.signal(1)
-    const store = second.defineStore('cross', () => ({ count }))
+    const store = second.defineStore(() => ({ count }))
     expect(store.count).toBe(1)
+  })
+
+  it('shares bindings between module instances', async () => {
+    vi.resetModules()
+    const first = await import('../src/binding')
+    const { signal } = await import('../src/signals')
+    vi.resetModules()
+    const second = await import('../src/binding')
+
+    const count = signal(0)
+    const instance = createInstance({ count: 0 })
+    const binding = first.bindData(instance, { count: () => count() })
+
+    const live = second.getBinding(instance)
+    expect(live?.keys).toEqual(['count'])
+    expect(live?.disposed).toBe(false)
+    binding.dispose()
+    expect(second.getBinding(instance)).toBeUndefined()
   })
 })

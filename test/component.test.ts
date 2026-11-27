@@ -7,7 +7,7 @@ import { flushTaskQueue } from '../src/scheduler'
 import { instantiate } from './helpers'
 
 function createStore() {
-  return defineStore('component', () => {
+  return defineStore(() => {
     const user = signal({ name: 'Ada' })
     const count = signal(0)
     function rename(name: string) {
@@ -151,7 +151,7 @@ describe('connectComponent', () => {
   })
 
   it('rejects reserved action names', () => {
-    const reserved = defineStore('reserved', () => {
+    const reserved = defineStore(() => {
       const value = signal(1)
       function attached() {
         value(value() + 1)
@@ -191,7 +191,7 @@ describe('connectComponent', () => {
     expect(() => options.lifetimes!.attached.call(component)).toThrow(/\$store/)
   })
 
-  it('wraps lifetimes and exposes getBinding afterwards', () => {
+  it('wraps lifetimes and registers a binding afterwards', () => {
     const store = createStore()
     let storeInAttached: unknown
     const options = connectComponent({
@@ -275,9 +275,9 @@ describe('connectComponent', () => {
     })
     const component = instantiate(options)
     options.lifetimes!.attached.call(component)
-    const binding = (component as any)[Symbol.for('westate.binding')]
+    const binding = getBinding(component)
     options.lifetimes!.attached.call(component)
-    expect((component as any)[Symbol.for('westate.binding')]).toBe(binding)
+    expect(getBinding(component)).toBe(binding)
     options.lifetimes!.detached.call(component)
   })
 

@@ -1,15 +1,20 @@
 /**
  * Process-wide singleton state.
  *
- * The package ships three independently bundled entries (`index`, `advanced`
- * and `persist`). Without a shared registry each entry would carry its own
- * reactive node maps, scheduler queue and dev-mode flag, so an effect created
- * by one entry would be invisible to the others. Keeping the mutable state on
- * `globalThis` makes every entry (and any duplicated copy of this module)
- * observe the same runtime.
+ * Keeping the mutable state on the host global object makes duplicate copies
+ * of this module (for example two bundled versions of the package in one app)
+ * observe the same reactive node maps, scheduler queue and dev-mode flag.
  */
 import type { StoreMeta } from './meta'
 import type { Signal } from './reactivity'
+
+/** Narrow, internal view of a live page/component binding. */
+export interface BindingRecord {
+  readonly keys: readonly string[]
+  readonly disposed: boolean
+  flush(): void
+  dispose(): void
+}
 
 export interface ReactiveNode {
   raw: Record<PropertyKey, unknown> | unknown[]
@@ -21,8 +26,15 @@ export interface ReactiveNode {
   keySignal: Signal<number>
   /** Per-property signals for plain objects. Arrays rely on `versionSignal`. */
   values: Map<PropertyKey, Signal<unknown>> | undefined
+  /** Lazily-created computed values for accessor properties. */
+  accessorValues: Map<PropertyKey, () => unknown> | undefined
+  /** Invalidates accessor computeds when an accessor is redefined or removed. */
+  accessorVersion: number
+  accessorVersionSignal: Signal<number> | undefined
   /** Accessor properties are invoked with the proxy as `this`. */
   accessors: Set<PropertyKey> | undefined
+  /** Cached instrumented array mutators, so method identity stays stable. */
+  arrayMutators: Map<PropertyKey, (...args: unknown[]) => unknown> | undefined
   /** When set, only these keys may be written; other keys are ignored. */
   lockedKeys: Set<PropertyKey> | undefined
 }
@@ -32,27 +44,84 @@ export interface SharedState {
   rawNode: WeakMap<object, ReactiveNode>
   markedRaw: WeakSet<object>
   storeMeta: WeakMap<object, StoreMeta>
+  bindings: WeakMap<object, BindingRecord>
   taskQueue: Array<() => void>
   taskScheduled: boolean
   devMode: boolean
+  /** Monotonic counter bumped on every observed state write. */
+  mutationEpoch: number
 }
 
 const KEY = Symbol.for('westate.shared.v1')
 
+let cachedHost: Record<PropertyKey, unknown> | undefined
+let localShared: SharedState | undefined
+
+/**
+ * Resolves the host global object without assuming `globalThis` exists.
+ * Some older mini-program base libraries do not expose `globalThis`.
+ */
+export function getHost(): Record<PropertyKey, unknown> {
+  if (cachedHost !== undefined) return cachedHost
+  if (typeof globalThis !== 'undefined') {
+    cachedHost = globalThis as unknown as Record<PropertyKey, unknown>
+  } else if (typeof global !== 'undefined') {
+    cachedHost = global as unknown as Record<PropertyKey, unknown>
+  } else if (typeof self !== 'undefined') {
+    cachedHost = self as unknown as Record<PropertyKey, unknown>
+  } else if (typeof window !== 'undefined') {
+    cachedHost = window as unknown as Record<PropertyKey, unknown>
+  } else {
+    try {
+      const resolved = Function('return this')() as unknown
+      cachedHost =
+        resolved !== null &&
+        (typeof resolved === 'object' || typeof resolved === 'function')
+          ? (resolved as Record<PropertyKey, unknown>)
+          : {}
+    } catch {
+      cachedHost = {}
+    }
+  }
+  return cachedHost
+}
+
+function createShared(): SharedState {
+  return {
+    proxyNode: new WeakMap(),
+    rawNode: new WeakMap(),
+    markedRaw: new WeakSet(),
+    storeMeta: new WeakMap(),
+    bindings: new WeakMap(),
+    taskQueue: [],
+    taskScheduled: false,
+    devMode: false,
+    mutationEpoch: 0,
+  }
+}
+
 export function getShared(): SharedState {
-  const host = globalThis as unknown as Record<symbol, SharedState | undefined>
+  const host = getHost() as Record<symbol, SharedState | undefined>
   let shared = host[KEY]
   if (shared === undefined) {
-    shared = {
-      proxyNode: new WeakMap(),
-      rawNode: new WeakMap(),
-      markedRaw: new WeakSet(),
-      storeMeta: new WeakMap(),
-      taskQueue: [],
-      taskScheduled: false,
-      devMode: false,
+    shared = localShared ?? createShared()
+    localShared = shared
+    try {
+      host[KEY] = shared
+    } catch {
+      // A frozen/non-extensible host still works, but without cross-copy
+      // sharing. Keep the module-local instance alive.
     }
-    host[KEY] = shared
   }
   return shared
+}
+
+/** Marks observable state as changed. Cheap enough for every write path. */
+export function bumpMutationEpoch(): void {
+  getShared().mutationEpoch++
+}
+
+/** Reads the current write counter. */
+export function getMutationEpoch(): number {
+  return getShared().mutationEpoch
 }

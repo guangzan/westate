@@ -12,7 +12,7 @@ afterEach(() => {
 })
 
 function createCounter() {
-  return defineStore('counter', () => {
+  return defineStore(() => {
     const count = signal(0)
     const user = signal({ name: 'Ada' })
     const items = signal<string[]>([])
@@ -50,24 +50,18 @@ function silenceWarnings() {
 }
 
 describe('defineStore', () => {
-  it('rejects the legacy options form and invalid ids', () => {
+  it('rejects the legacy options form and non-function setups', () => {
     expect(() =>
       (defineStore as any)({ state: () => ({}) }),
-    ).toThrow(/non-empty string id/)
+    ).toThrow(/setup function/)
     expect(() =>
       (defineStore as any)('legacy', { state: () => ({}) }),
     ).toThrow(/setup function/)
-    expect(() => (defineStore as any)('', () => ({}))).toThrow(
-      /non-empty string id/,
-    )
-    expect(() => (defineStore as any)('   ', () => ({}))).toThrow(
-      /non-empty string id/,
-    )
+    expect(() => (defineStore as any)(null)).toThrow(/setup function/)
   })
 
-  it('exposes state, getters, actions and $id', () => {
+  it('exposes state, getters and actions', () => {
     const store = createCounter()
-    expect(store.$id).toBe('counter')
     expect(store.count).toBe(0)
     expect(store.double).toBe(0)
     expect(store.greeting).toBe('Hello Ada')
@@ -90,7 +84,7 @@ describe('defineStore', () => {
   })
 
   it('keeps zero-argument actions and computed getters distinct', () => {
-    const store = defineStore('mixed', () => {
+    const store = defineStore(() => {
       const count = signal(1)
       const double = computed(() => count() * 2)
       function read(): number {
@@ -107,7 +101,7 @@ describe('defineStore', () => {
   })
 
   it('batches writes inside a single action', () => {
-    const store = defineStore('batched', () => {
+    const store = defineStore(() => {
       const a = signal(0)
       const b = signal(0)
       function resetBoth() {
@@ -162,30 +156,45 @@ describe('defineStore', () => {
     stop()
   })
 
+  it('keeps $state accessors independent across keys', () => {
+    const store = createCounter()
+    let runs = 0
+    const stop = effect(() => {
+      void store.$state.count
+      runs++
+    })
+
+    store.user.name = 'Grace'
+    expect(runs).toBe(1)
+    store.count = 1
+    expect(runs).toBe(2)
+    stop()
+  })
+
   it('validates setup results and member shapes', () => {
-    expect(() => (defineStore as any)('bad', () => null)).toThrow(
+    expect(() => (defineStore as any)(() => null)).toThrow(
       /plain object/,
     )
-    expect(() => (defineStore as any)('bad', () => [])).toThrow(
+    expect(() => (defineStore as any)(() => [])).toThrow(
       /plain object/,
     )
-    expect(() => (defineStore as any)('bad', () => 'nope')).toThrow(
+    expect(() => (defineStore as any)(() => 'nope')).toThrow(
       /plain object/,
     )
     expect(() =>
-      (defineStore as any)('bad', () => ({ label: 'x' })),
+      (defineStore as any)(() => ({ label: 'x' })),
     ).toThrow(/must be a signal/)
     expect(() =>
-      (defineStore as any)('bad', () => ({ $value: signal(1) })),
+      (defineStore as any)(() => ({ $value: signal(1) })),
     ).toThrow(/reserved key/)
     expect(() =>
-      (defineStore as any)('bad', () => ({ 'a.b': signal(1) })),
+      (defineStore as any)(() => ({ 'a.b': signal(1) })),
     ).toThrow(/not a valid top-level name/)
     expect(() =>
-      (defineStore as any)('bad', () => ({ '': signal(1) })),
+      (defineStore as any)(() => ({ '': signal(1) })),
     ).toThrow(/not a valid top-level name/)
     expect(() =>
-      (defineStore as any)('bad', () => {
+      (defineStore as any)(() => {
         const symbol = Symbol('x')
         return { [symbol]: signal(1) }
       }),
@@ -219,7 +228,7 @@ describe('defineStore', () => {
 
   it('can share another store $state through signal()', () => {
     const first = createCounter()
-    const second = defineStore('second', () => {
+    const second = defineStore(() => {
       const shared = signal(first.$state)
       return { shared }
     })
@@ -237,7 +246,6 @@ describe('defineStore', () => {
 
     ;(store as any).extra = 1
     ;(store.$state as any).extra = 2
-    store.$patch({ extra: 3 } as any)
     expect(Reflect.deleteProperty(store.$state, 'count')).toBe(true)
     expect(
       Reflect.defineProperty(store.$state, 'extra', { value: 4 }),
@@ -247,7 +255,6 @@ describe('defineStore', () => {
     expect((store.$state as any).extra).toBeUndefined()
     expect(store.count).toBe(0)
     expect(Object.keys(store.$state)).toEqual(keys)
-    expect(store.$patch).toBeTypeOf('function')
     expect(warn).toHaveBeenCalled()
   })
 
@@ -257,7 +264,6 @@ describe('defineStore', () => {
 
     ;(store as any).extra = 1
     ;(store.$state as any).extra = 1
-    store.$patch({ extra: 1 } as any)
 
     expect(warn).not.toHaveBeenCalled()
     expect('extra' in store).toBe(false)
@@ -265,7 +271,7 @@ describe('defineStore', () => {
 
   it('runs setup exactly once', () => {
     let runs = 0
-    const store = defineStore('once', () => {
+    const store = defineStore(() => {
       runs += 1
       const value = signal(1)
       return { value }
@@ -282,8 +288,8 @@ describe('defineStore', () => {
       const value = signal(0)
       return { value }
     }
-    const first = defineStore('same-id', definition)
-    const second = defineStore('same-id', definition)
+    const first = defineStore(definition)
+    const second = defineStore(definition)
 
     expect(runs).toBe(2)
     expect(first).not.toBe(second)
@@ -293,7 +299,7 @@ describe('defineStore', () => {
 
   it('does not bind actions to the store instance', () => {
     let seen: unknown = 'unset'
-    const store = defineStore('no-this', () => {
+    const store = defineStore(() => {
       const count = signal(1)
       function recordThis(this: unknown) {
         seen = this
@@ -306,34 +312,8 @@ describe('defineStore', () => {
     expect(seen).toBeUndefined()
   })
 
-  it('patches state with objects and functions', () => {
+  it('ignores __proto__ on writes', () => {
     const store = createCounter()
-    store.increment(5)
-    store.addItem('x')
-
-    store.$patch({ count: 2 })
-    expect(store.count).toBe(2)
-    expect(store.items).toEqual(['x'])
-
-    store.$patch((state) => {
-      state.count = 3
-      state.user.name = 'Grace'
-    })
-    expect(store.count).toBe(3)
-    expect(store.user.name).toBe('Grace')
-  })
-
-  it('ignores __proto__ in $patch and on writes', () => {
-    const store = createCounter()
-    const partial = { count: 2 }
-    Object.defineProperty(partial, '__proto__', {
-      value: { polluted: true },
-      enumerable: true,
-      configurable: true,
-    })
-    store.$patch(partial)
-    expect(store.count).toBe(2)
-    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
 
     expect(Reflect.set(store, '__proto__', { polluted: true })).toBe(true)
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
@@ -377,6 +357,21 @@ describe('defineStore', () => {
     })
     store.increment()
     expect(selected).toEqual([2])
+  })
+
+  it('passes state only to selectors', () => {
+    const store = createCounter()
+    let received: unknown
+    const stop = store.$subscribe(() => {}, {
+      selector: (state) => {
+        received = state
+        return state.count
+      },
+    })
+
+    expect(received).toEqual({ count: 0, user: { name: 'Ada' }, items: [] })
+    expect((received as { increment?: unknown }).increment).toBeUndefined()
+    stop()
   })
 
   it('supports immediate and post-flush subscriptions', () => {
@@ -493,25 +488,43 @@ describe('defineStore', () => {
     stop()
   })
 
-  it('disposes subscriptions', () => {
+  it('delivers follow-up sync notifications for subscriber writes', () => {
     const store = createCounter()
-    const callback = vi.fn()
-    store.$subscribe(callback)
-    store.$dispose()
-    expect(store.$disposed).toBe(true)
+    const seen: Array<[number, number]> = []
+
+    const stop = store.$subscribe((value, previous) => {
+      seen.push([value.count, previous.count])
+      if (value.count === 1) store.increment()
+    })
+
     store.increment()
-    expect(callback).not.toHaveBeenCalled()
+    expect(seen).toEqual([[1, 0]])
+
+    flushTaskQueue()
+    expect(seen).toEqual([
+      [1, 0],
+      [2, 1],
+    ])
+    expect(store.count).toBe(2)
+    stop()
   })
 
-  it('ignores subscriptions after disposal and invalid patches', () => {
+  it('delivers state written by an immediate callback', () => {
     const store = createCounter()
-    store.$dispose()
-    const callback = vi.fn()
-    const stop = store.$subscribe(callback)
-    expect(typeof stop).toBe('function')
+    const seen: number[] = []
+
+    const stop = store.$subscribe(
+      (value) => {
+        seen.push(value.count)
+        if (value.count === 0) store.increment()
+      },
+      { immediate: true },
+    )
+
+    expect(seen).toEqual([0])
+    flushTaskQueue()
+    expect(seen).toEqual([0, 1])
     stop()
-    store.$patch(null as never)
-    expect(store.count).toBe(0)
   })
 
   it('rejects writes to getters, actions, special keys and unknown keys', () => {
@@ -527,8 +540,8 @@ describe('defineStore', () => {
     expect(Reflect.set(store, '$state', {})).toBe(true)
     expect(store.$state.count).toBe(0)
 
-    expect(Reflect.set(store, '$id', 'other')).toBe(true)
-    expect(store.$id).toBe('counter')
+    expect(Reflect.set(store, '$subscribe', () => undefined)).toBe(true)
+    expect(store.$subscribe).toBeTypeOf('function')
 
     expect(Reflect.set(store, 'missing', 1)).toBe(true)
     expect('missing' in store).toBe(false)
@@ -538,10 +551,12 @@ describe('defineStore', () => {
     expect(warn).toHaveBeenCalled()
   })
 
-  it('has no $reset', () => {
+  it('has no Pinia store surface', () => {
     const store = createCounter()
-    expect('$reset' in store).toBe(false)
-    expect((store as any).$reset).toBeUndefined()
+    for (const key of ['$id', '$patch', '$dispose', '$disposed', '$reset']) {
+      expect(key in store).toBe(false)
+      expect((store as any)[key]).toBeUndefined()
+    }
   })
 
   it('enumerates state, getters and actions, but not specials', () => {
@@ -558,11 +573,23 @@ describe('defineStore', () => {
       ]),
     )
     expect(keys).not.toContain('$state')
-    expect(keys).not.toContain('$id')
+    expect(keys).not.toContain('$subscribe')
     expect(Reflect.ownKeys(store)).toEqual(
-      expect.arrayContaining(['$state', '$id', '$patch']),
+      expect.arrayContaining(['$state', '$subscribe']),
     )
     expect('double' in store).toBe(true)
     expect('missing' in store).toBe(false)
+  })
+
+  it('tracks deep reads made through a getter', () => {
+    const store = createCounter()
+    const seen: string[] = []
+    const stop = effect(() => {
+      seen.push(store.greeting)
+    })
+
+    store.rename('Grace')
+    expect(seen).toEqual(['Hello Ada', 'Hello Grace'])
+    stop()
   })
 })

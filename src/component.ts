@@ -1,9 +1,7 @@
 import {
-  BINDING_KEY,
   attachActions,
   bindData,
-  type BindOptions,
-  type DataBinding,
+  getBinding,
 } from './binding'
 import {
   assertDataKeyCollisions,
@@ -19,8 +17,6 @@ export interface ConnectComponentOptions {
    * captures the store in its closure.
    */
   store: StoreInput
-  /** Low-level binding options. */
-  binding?: BindOptions
   data?: Record<string, any>
   methods?: Record<string, any>
   lifetimes?: Record<string, any>
@@ -33,7 +29,6 @@ function wrapAttach(
   instance: any,
   store: object | undefined,
   sources: Record<string, () => unknown>,
-  binding: BindOptions | undefined,
   userAttached: ((...args: any[]) => void) | undefined,
 ): void {
   if (store !== undefined) {
@@ -47,9 +42,7 @@ function wrapAttach(
   try {
     userAttached?.call(instance)
   } finally {
-    if (instance[BINDING_KEY] === undefined) {
-      instance[BINDING_KEY] = bindData(instance, sources, binding)
-    }
+    if (!getBinding(instance)) bindData(instance, sources)
   }
 }
 
@@ -57,10 +50,9 @@ function wrapDetach(
   instance: any,
   userDetached: ((...args: any[]) => void) | undefined,
 ): void {
-  const current = instance[BINDING_KEY] as DataBinding | undefined
+  const current = getBinding(instance)
   if (current) {
     current.dispose()
-    instance[BINDING_KEY] = undefined
   }
   userDetached?.call(instance)
 }
@@ -94,7 +86,6 @@ export function connectComponent(
 
   const {
     store,
-    binding,
     data: userData,
     methods: userMethods,
     lifetimes: userLifetimes,
@@ -105,8 +96,8 @@ export function connectComponent(
   const userProperties = options.properties
 
   const resolved = isViewFactory(store)
-    ? resolveViewMapping(store, binding?.onError)
-    : resolveInstanceMapping(store, binding?.onError)
+    ? resolveViewMapping(store)
+    : resolveInstanceMapping(store)
 
   assertDataKeyCollisions(
     resolved.dataKeys,
@@ -152,7 +143,7 @@ export function connectComponent(
     userAttached: ((...args: any[]) => void) | undefined,
   ) =>
     function attached(this: any): void {
-      wrapAttach(this, resolved.instance, resolved.sources, binding, userAttached)
+      wrapAttach(this, resolved.instance, resolved.sources, userAttached)
     }
 
   const makeDetach = (

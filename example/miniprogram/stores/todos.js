@@ -2,7 +2,7 @@ const { computed, defineStore, signal } = require('westate')
 
 let nextId = 4
 
-const todoStore = defineStore('todos', () => {
+const todoStore = defineStore(() => {
   const filter = signal('all')
   const todos = signal([
     { id: '1', title: '阅读 alien-signals 源码', done: true },

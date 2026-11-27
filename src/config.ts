@@ -1,6 +1,7 @@
 import { connectComponent } from './component'
 import { setDevMode } from './env'
 import { connectPage, type ConnectPageOptions } from './page'
+import { getHost } from './shared'
 
 export interface DefineConfigOptions {
   /** Patch the global `Page` constructor. Default `true`. */
@@ -32,23 +33,18 @@ let componentPatched: AnyConstructor | undefined
  */
 export function wrapPageOptions(options: any): any {
   if (!options || typeof options !== 'object' || !options.store) return options
-  const { store, binding, ...rest } = options
+  const { store, ...rest } = options
   return connectPage({
     ...rest,
     store,
-    binding,
   } as ConnectPageOptions)
 }
 
 /** Same as `wrapPageOptions`, for `Component()`. */
 export function wrapComponentOptions(options: any): any {
   if (!options || typeof options !== 'object' || !options.store) return options
-  const { store, binding, ...rest } = options
-  return connectComponent({
-    ...rest,
-    store,
-    binding,
-  })
+  const { store, ...rest } = options
+  return connectComponent({ ...rest, store })
 }
 
 function assertOptions(
@@ -109,7 +105,7 @@ export function defineConfig(options: DefineConfigOptions = {}): void {
   const patchComponent = options.patchComponent ?? true
   const devMode = options.devMode ?? false
 
-  const g = globalThis as {
+  const g = getHost() as {
     Page?: unknown
     Component?: unknown
   }
@@ -162,7 +158,7 @@ export function defineConfig(options: DefineConfigOptions = {}): void {
 
 /** @internal Restores patched constructors. Not exported from the package. */
 export function uninstall(): void {
-  const g = globalThis as {
+  const g = getHost() as {
     Page?: AnyConstructor
     Component?: AnyConstructor
   }

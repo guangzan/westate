@@ -4,6 +4,7 @@ import { getStoreMeta } from './meta'
 import { effect, type EffectStop } from './reactivity'
 import { snapshot } from './reactive'
 import { queueTask } from './scheduler'
+import { getShared, type BindingRecord } from './shared'
 
 export interface SetDataInstance {
   data?: Record<string, any>
@@ -13,39 +14,22 @@ export interface SetDataInstance {
 
 export type SourceMap = Record<string, () => unknown>
 
-export interface BindOptions {
-  /**
-   * `microtask` (default) coalesces all writes in the current tick into one
-   * setData call. `sync` flushes on every signal write.
-   */
-  scheduler?: 'microtask' | 'sync'
-  /** Upper bound for a single setData payload, in bytes. Default 512 KiB. */
-  maxPayloadBytes?: number
-  onError?: (error: unknown, key?: string) => void
-}
-
+/** Public lifecycle handle for a manual binding. */
 export interface DataBinding {
-  readonly keys: readonly string[]
-  readonly disposed: boolean
-  /** Flushes pending changes immediately. */
-  flush(): void
-  /** Forces a full value refresh for every key. */
-  refresh(): void
+  /** Stops the binding and releases its effects. */
   dispose(): void
 }
 
-/** Key under which `defineConfig()` stores its binding on the page/component. */
-export const BINDING_KEY: unique symbol = Symbol.for('westate.binding')
+const { bindings } = getShared()
 
-/** Returns the binding created by `defineConfig()`, if any. */
+/** @internal Returns the live binding registered for an instance, if any. */
 export function getBinding(
   instance: object,
-): DataBinding | undefined {
-  return (instance as { [BINDING_KEY]?: DataBinding })[BINDING_KEY]
+): BindingRecord | undefined {
+  return bindings.get(instance)
 }
 
 const UNKNOWN = Symbol('westate.unknown')
-const DEFAULT_MAX_PAYLOAD_BYTES = 512 * 1024
 
 /**
  * Members provided by the mini-program runtime or by this library. Exposing an
@@ -55,10 +39,7 @@ const DEFAULT_MAX_PAYLOAD_BYTES = 512 * 1024
 const RESERVED_ACTION_NAMES = new Set<string>([
   '$store',
   '$state',
-  '$patch',
   '$subscribe',
-  '$dispose',
-  '$disposed',
   'data',
   'properties',
   'methods',
@@ -87,6 +68,23 @@ const RESERVED_ACTION_NAMES = new Set<string>([
   'onRouteDone',
   'onThemeChange',
   'onUnhandledRejection',
+  'setData',
+  'selectComponent',
+  'selectAllComponents',
+  'selectOwnerComponent',
+  'createSelectorQuery',
+  'createIntersectionObserver',
+  'createMediaQueryObserver',
+  'animate',
+  'clearAnimation',
+  'getTabBar',
+  'getPageId',
+  'groupSetData',
+  'getOpenerEventChannel',
+  'setUpdatePerformanceListener',
+  'triggerEvent',
+  'hasBehavior',
+  'getRelationNodes',
   'attached',
   'detached',
   'created',
@@ -187,75 +185,17 @@ export function attachActions(
 /** Computes the initial page/component data for a mapping. */
 export function resolveInitialData(
   sources: SourceMap,
-  onError?: (error: unknown, key?: string) => void,
 ): Record<string, unknown> {
   const data: Record<string, unknown> = {}
   for (const key of Object.keys(sources)) {
     try {
       data[key] = snapshot(sources[key]!())
     } catch (error) {
-      if (onError) onError(error, key)
-      else reportError(error, `initial data for "${key}"`)
+      reportError(error, `initial data for "${key}"`)
       data[key] = undefined
     }
   }
   return data
-}
-
-function utf8Length(text: string): number {
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      bytes += 4
-      i++
-    } else bytes += 3
-  }
-  return bytes
-}
-
-function valueBytes(value: unknown): number {
-  try {
-    const json = JSON.stringify(value)
-    return json === undefined ? 0 : utf8Length(json)
-  } catch {
-    // Fall back to a conservative estimate for values JSON cannot encode.
-    return 1024
-  }
-}
-
-function splitPayload(
-  payload: Record<string, unknown>,
-  maxBytes: number,
-): Array<Record<string, unknown>> {
-  const totalBytes = utf8Length(JSON.stringify(payload) ?? '')
-  if (totalBytes <= maxBytes) return [payload]
-
-  const chunks: Array<Record<string, unknown>> = []
-  let current: Record<string, unknown> = {}
-  let currentBytes = 0
-
-  for (const key of Object.keys(payload)) {
-    const value = payload[key]
-    const entryBytes = utf8Length(key) + valueBytes(value) + 4
-    if (currentBytes > 0 && currentBytes + entryBytes > maxBytes) {
-      chunks.push(current)
-      current = {}
-      currentBytes = 0
-    }
-    if (entryBytes > maxBytes) {
-      warn(
-        `setData payload for "${key}" is ${entryBytes} bytes, exceeding the ${maxBytes}-byte limit.`,
-      )
-    }
-    current[key] = value
-    currentBytes += entryBytes
-  }
-
-  if (currentBytes > 0 || Object.keys(payload).length === 0) chunks.push(current)
-  return chunks
 }
 
 function hasOwn(object: Record<string, unknown>, key: string): boolean {
@@ -342,24 +282,26 @@ function diffInto(
 export function bindData(
   instance: SetDataInstance,
   sources: SourceMap,
-  options: BindOptions = {},
 ): DataBinding {
   if (!instance || typeof instance.setData !== 'function') {
     throw new TypeError(
       '[westate] bindData() requires a Page/Component instance with setData().',
     )
   }
+  if (bindings.has(instance)) {
+    throw new Error(
+      '[westate] bindData() found an existing binding; dispose it before rebinding.',
+    )
+  }
 
   const keys = Object.keys(sources)
-  const maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES
-  const scheduler = options.scheduler ?? 'microtask'
-  const onError =
-    options.onError ??
-    ((error: unknown, key?: string) =>
-      reportError(error, key ? `binding "${key}"` : 'binding'))
+  const reportBindingError = (error: unknown, key?: string): void => {
+    reportError(error, key ? `binding "${key}"` : 'binding')
+  }
 
   const lastSent: Record<string, unknown> = Object.create(null)
   const pending: Record<string, unknown> = Object.create(null)
+  const failed = new Map<string, unknown>()
   const stops: EffectStop[] = []
 
   let disposed = false
@@ -371,7 +313,7 @@ export function bindData(
     try {
       initial = snapshot(instance.data?.[key])
     } catch (error) {
-      onError(error, key)
+      reportBindingError(error, key)
       initial = UNKNOWN
     }
     lastSent[key] = initial
@@ -381,17 +323,21 @@ export function bindData(
     if (disposed) return
     scheduled = false
 
-    const dirtyKeys = Object.keys(pending)
-    if (dirtyKeys.length === 0) return
+    const dirtyKeys = new Set([...Object.keys(pending), ...failed.keys()])
+    if (dirtyKeys.size === 0) return
 
     const payload: Record<string, unknown> = Object.create(null)
     const changes: Array<{ key: string; next: unknown }> = []
 
     for (const key of dirtyKeys) {
-      const next = pending[key]
+      const hasPending = Object.prototype.hasOwnProperty.call(pending, key)
+      const next = hasPending ? pending[key] : failed.get(key)
       delete pending[key]
       const previous = lastSent[key]
-      if (deepEqual(previous, next)) continue
+      if (deepEqual(previous, next)) {
+        failed.delete(key)
+        continue
+      }
       diffInto(payload, key, previous, next)
       changes.push({ key, next })
     }
@@ -400,24 +346,21 @@ export function bindData(
 
     for (const change of changes) lastSent[change.key] = change.next
 
-    const chunks = splitPayload(payload, maxPayloadBytes)
     try {
-      for (const chunk of chunks) {
-        instance.setData(chunk)
-      }
+      instance.setData(payload)
+      for (const change of changes) failed.delete(change.key)
     } catch (error) {
       // The page data is now in an unknown state: force a full refresh next time.
-      for (const change of changes) lastSent[change.key] = UNKNOWN
-      onError(error)
+      for (const change of changes) {
+        lastSent[change.key] = UNKNOWN
+        failed.set(change.key, change.next)
+      }
+      reportBindingError(error)
     }
   }
 
   function schedule(): void {
     if (disposed) return
-    if (scheduler === 'sync') {
-      flush()
-      return
-    }
     if (scheduled) return
     scheduled = true
     queueTask(() => {
@@ -436,7 +379,7 @@ export function bindData(
         try {
           next = snapshot(source())
         } catch (error) {
-          onError(error, key)
+          reportBindingError(error, key)
           return
         }
         pending[key] = next
@@ -445,32 +388,27 @@ export function bindData(
     )
   }
 
-  function refresh(): void {
-    if (disposed) return
-    for (const key of keys) {
-      lastSent[key] = UNKNOWN
-      try {
-        pending[key] = snapshot(sources[key]!())
-      } catch (error) {
-        onError(error, key)
-      }
-    }
-    flush()
-  }
-
-  return {
+  const binding: BindingRecord = {
     keys,
     get disposed() {
       return disposed
     },
     flush,
-    refresh,
     dispose(): void {
       if (disposed) return
       disposed = true
       for (const stop of stops) stop()
       stops.length = 0
       for (const key of keys) delete pending[key]
+      failed.clear()
+      if (bindings.get(instance) === binding) bindings.delete(instance)
+    },
+  }
+
+  bindings.set(instance, binding)
+  return {
+    dispose(): void {
+      binding.dispose()
     },
   }
 }

@@ -6,7 +6,7 @@ import { flushTaskQueue } from '../src/scheduler'
 import { instantiate } from './helpers'
 
 function createStore() {
-  return defineStore('page', () => {
+  return defineStore(() => {
     const count = signal(0)
     const user = signal({ name: 'Ada' })
     const double = computed(() => count() * 2)
@@ -136,7 +136,7 @@ describe('connectPage', () => {
   })
 
   it('rejects reserved action names', () => {
-    const reserved = defineStore('reserved', () => {
+    const reserved = defineStore(() => {
       const value = signal(1)
       function onLoad() {
         value(value() + 1)
@@ -144,6 +144,15 @@ describe('connectPage', () => {
       return { value, onLoad }
     })
     expect(() => connectPage({ store: reserved })).toThrow(/reserved/)
+
+    const runtime = defineStore(() => {
+      const value = signal(1)
+      function setData() {
+        value(value() + 1)
+      }
+      return { value, setData }
+    })
+    expect(() => connectPage({ store: runtime })).toThrow(/reserved/)
 
     const store = createStore()
     expect(() =>
@@ -197,31 +206,37 @@ describe('connectPage', () => {
 
   it('reports runtime view errors and keeps the last good data', () => {
     const store = createStore()
-    const onError = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     let broken = false
-    const options = connectPage({
-      store: () => {
-        const count = store.count
-        if (broken) throw new Error('boom')
-        return { count }
-      },
-      binding: { onError },
-    })
+    try {
+      const options = connectPage({
+        store: () => {
+          const count = store.count
+          if (broken) throw new Error('boom')
+          return { count }
+        },
+      })
 
-    const page = instantiate(options)
-    options.onLoad.call(page)
+      const page = instantiate(options)
+      options.onLoad.call(page)
 
-    broken = true
-    store.increment()
-    flushTaskQueue()
-    expect(onError).toHaveBeenCalled()
-    expect(page.data.count).toBe(0)
+      broken = true
+      store.increment()
+      flushTaskQueue()
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('store view'),
+        expect.any(Error),
+      )
+      expect(page.data.count).toBe(0)
 
-    broken = false
-    store.increment()
-    flushTaskQueue()
-    expect(page.data.count).toBe(2)
-    options.onUnload.call(page)
+      broken = false
+      store.increment()
+      flushTaskQueue()
+      expect(page.data.count).toBe(2)
+      options.onUnload.call(page)
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 
   it('freezes the view shape after registration', () => {

@@ -1,5 +1,58 @@
 # Changelog
 
+## Unreleased
+
+### 破坏性变更
+
+- `persistStore()` 改为异步函数，返回 `Promise<PersistHandle>`；恢复不再保证在页面注册前同步完成。
+- `PersistStorage` 的 `get` / `set` / `remove` 允许返回 Promise；默认 storage 优先使用微信异步 API，其次 `wx.*StorageSync`、`localStorage`、内存。
+- `PersistHandle` 的 `stop()` / `flush()` / `clear()` 改为返回 `Promise<void>`；写入采用单队列 + latest-wins，`stop()` 先停订阅再 flush，`clear()` 等待在途写入后删除。
+- `persistStore()` 的 `migrate` / `apply` 允许返回 Promise；`selector` 必须同步，返回 Promise 会走 `onError` 并跳过写入。
+- 公开入口不再导出 `reactive` / `Reactive` 类型、`isReactive`、`toRaw`、`flushTaskQueue`；它们保留为内部实现，`signal()` 继续自动代理普通对象/数组。
+- 所有运行时 API 与类型从单一入口 `westate` 导出：`defineStore`、`defineConfig`、`signal`、`computed`、`snapshot`、`bindData`、`persistStore`。
+- 不再公开 `batch` 与 `markRaw`，两者保留为内部实现；绑定合并由微任务完成，action 自动批处理。
+- 不再公开 `getBinding`；`getBinding` 改为内部实现。
+- 移除手动刷新 API：绑定在 `onHide` 期间保持，`setData` 失败后下一次 flush 自动全量重发；绑定 handle 只保存在内部 WeakMap 中供生命周期释放。
+- `bindData()` 返回的 `DataBinding` 收窄为仅 `dispose()`；`keys`、`flush`、`disposed` 仅作为内部实现。
+- 移除 `Symbol.for('westate.raw')` / `Symbol.for('westate.isReactive')` 代理逃生口；`toRaw()` / `isReactive()` 继续以内部 WeakMap 实现。
+- 移除页面/组件的 `binding` 字段、公开 `BindOptions` 和 `bindData()` 的 options 参数；绑定错误统一 `reportError`，`scheduler` 一并移除，绑定始终在微任务中合并写入。
+- `$subscribe().selector`、`persistStore().selector` 和 `persistStore().apply` 现在只接收 state，不再暴露 action / getter。
+- `defineStore` 改为 `defineStore(setup)`，不再接收 `id`；store 表面移除 `$id`。
+- 移除 `$patch`、`$dispose`、`$disposed`。批量写入放在 action 内，清理订阅用 `$subscribe()` 返回的 stop。
+- `persistStore()` 不再依赖 `$patch`；恢复时只写回当前 state 键。
+
+### 修复
+
+- `persistStore({ paths })` 恢复前会校验路径根键并回读写入结果；state 改名或删除根键时不再静默丢弃旧数据，也不会在后续 flush 中用 `undefined` 覆盖存储。
+- `persistStore({ paths })` 恢复时不再为缺失或非对象的中间段创建 `{}` / `[]`；`user: null` 或空数组不会因为旧路径被物化，已有对象上新增叶子字段的行为保持不变。
+- `persistStore()` 在入口拒绝非数组、非字符串或空字符串的 `paths`，避免字符串被逐字符当成路径。
+- 冻结的普通对象/数组现在按 raw 值读取，不再触发 Proxy 不变量 `TypeError`；`snapshot()`、`bindData` 与 `persistStore` 对冻结常量也能正常工作。
+- 数组 `includes` / `indexOf` / `lastIndexOf` 在代理未命中时会回查 raw 数组，`list.includes(rawObject)` 能正确返回结果。
+- `flush: 'sync'` 的 `$subscribe` 回调内部写 state 时，会在微任务中补发后续通知，不再丢失第二次变化。
+- 宿主全局对象不再强依赖 `globalThis`：按 `globalThis` → `global` → `self` → `window` 回退，兼容未暴露 `globalThis` 的旧微信基础库。
+- CJS 产物内联 `alien-signals`，避免微信「构建 npm」解析只有 `exports`、没有 `main` 的依赖时失败；ESM 仍保持 external 以共享信号运行时。
+- `setData` 失败后，即使之后变化的是其他键，之前失败的键也会在下一次 flush 触发完整重发；保留失败值直到成功。
+- 拒绝 `setData`、`selectComponent`、`createSelectorQuery`、`triggerEvent`、`animate` 等小程序运行时方法名作为 action，避免覆盖实例 API。
+- `snapshot()` 现在拒绝 `Map` / `Set` / 类实例，错误信息包含字段路径与类型；不再把不可通过 `setData` 传输的引用当成普通值。
+- 通过 store getter 读取深层 state 时会追踪整棵子树，嵌套对象变化能正确触发依赖它的 effect。
+- 函数视图的数据键变成函数、或不再返回某个 action 时会给出开发期警告，并保留最后一次有效值/定义。
+- `persistStore()` 恢复失败（读取异常、非法 JSON、`migrate`/`apply` 抛错、路径载荷不是对象、信封缺少 `d`）后不再写入默认值，`handle.restored` 返回 `false`；`clear()` 成功后重新允许写入。
+- 持久化编码补齐 `undefined`、`NaN`、`±Infinity`、`-0` 与 `Date` 的往返；字符串、布尔和 `null` 原样写入，用户数据中的 `__westate_type__` 键不再与内部标记冲突。
+- `persistStore()` 使用 `selector` 时必须提供 `apply`，否则直接抛 `TypeError`，避免持久化了无法自动恢复的数据。
+- 写入失败但已有更新版本待写时，队列继续写入最新值，而不是丢弃更新。
+- 路径解析不再把 `007` 这类前导零键转成数字 `7`，仅规范数字段（`0`、`10`）转换。
+- 访问器 setter 现在通过代理调用，`this.x = ...` 不会再绕过响应式；等值短路也不会跳过 setter。
+- 数组支持 `delete list[i]` 与 `Object.defineProperty(list, i, ...)`，不再因缺少属性信号表抛 `TypeError`。
+- 数组 mutator 返回结果保持响应式：`sort/reverse/fill/copyWithin` 返回代理，`pop/shift/splice` 返回的元素为代理。
+- 已代理对象作为嵌套初始值时会复用现有代理，修复二次包裹和 `toRaw` 不稳定。
+- 支持 symbol 数据键的依赖追踪，并修正 `defineProperty` 新增 accessor 时的键集合通知。
+
+### 文档
+
+- `bindData()` 补充组件 `properties` 场景测试与用法说明，并注明属性本身不是响应式来源。
+- 修正 `bindData` 旧签名、`binding.flush()` 和 `connectPage` / `connectComponent` 的过时示例，移除 `signal()` JSDoc 中对未导出 `markRaw()` 的引用。
+- `bindData()` 运行时只返回 `{ dispose() }`；`docs/internals.md` 不再随 npm 包发布，README 改为链接仓库。
+
 ## 0.1.0
 
 首个公开版本。

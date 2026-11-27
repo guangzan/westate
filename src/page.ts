@@ -1,9 +1,7 @@
 import {
-  BINDING_KEY,
   attachActions,
   bindData,
-  type BindOptions,
-  type DataBinding,
+  getBinding,
 } from './binding'
 import {
   assertDataKeyCollisions,
@@ -19,8 +17,6 @@ export interface ConnectPageOptions {
    * captures the store in its closure.
    */
   store: StoreInput
-  /** Low-level binding options. */
-  binding?: BindOptions
   /** Existing page data. Bound keys must not collide with it. */
   data?: Record<string, any>
   onLoad?: (this: any, query?: Record<string, string>) => void
@@ -56,7 +52,6 @@ export function connectPage(
 
   const {
     store,
-    binding,
     data: userData,
     onLoad: userOnLoad,
     onUnload: userOnUnload,
@@ -64,8 +59,8 @@ export function connectPage(
   } = options
 
   const resolved = isViewFactory(store)
-    ? resolveViewMapping(store, binding?.onError)
-    : resolveInstanceMapping(store, binding?.onError)
+    ? resolveViewMapping(store)
+    : resolveInstanceMapping(store)
 
   assertDataKeyCollisions(
     resolved.dataKeys,
@@ -103,16 +98,13 @@ export function connectPage(
       try {
         userOnLoad?.call(this, query)
       } finally {
-        if (!this[BINDING_KEY]) {
-          this[BINDING_KEY] = bindData(this, resolved.sources, binding)
-        }
+        if (!getBinding(this)) bindData(this, resolved.sources)
       }
     },
     onUnload(this: any): void {
-      const current = this[BINDING_KEY] as DataBinding | undefined
+      const current = getBinding(this)
       if (current) {
         current.dispose()
-        this[BINDING_KEY] = undefined
       }
       userOnUnload?.call(this)
     },

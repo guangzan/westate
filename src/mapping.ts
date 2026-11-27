@@ -52,7 +52,6 @@ export function assertDataKeyCollisions(
 
 export function resolveInstanceMapping(
   store: Record<string, any>,
-  onError?: (error: unknown, key?: string) => void,
 ): ResolvedStoreMapping {
   const sources = autoStateSources(store)
   const meta = getStoreMeta(store)
@@ -63,7 +62,7 @@ export function resolveInstanceMapping(
   return {
     instance: store,
     sources,
-    initialData: resolveInitialData(sources, onError),
+    initialData: resolveInitialData(sources),
     dataKeys: Object.keys(sources),
     actions,
   }
@@ -79,16 +78,11 @@ function evaluateView(factory: StoreViewFactory): Record<string, unknown> {
   return view
 }
 
-function initialValue(
-  value: unknown,
-  key: string,
-  onError: ((error: unknown, key?: string) => void) | undefined,
-): unknown {
+function initialValue(value: unknown, key: string): unknown {
   try {
     return snapshot(value)
   } catch (error) {
-    if (onError) onError(error, key)
-    else reportError(error, `initial data for "${key}"`)
+    reportError(error, `initial data for "${key}"`)
     return undefined
   }
 }
@@ -99,7 +93,6 @@ function initialValue(
  */
 export function resolveViewMapping(
   factory: StoreViewFactory,
-  onError?: (error: unknown, key?: string) => void,
 ): ResolvedStoreMapping {
   const initialView = evaluateView(factory)
   const dataKeys: string[] = []
@@ -121,7 +114,7 @@ export function resolveViewMapping(
     assertDataKey(key)
     dataKeys.push(key)
     lastKnown[key] = value
-    initialData[key] = initialValue(value, key, onError)
+    initialData[key] = initialValue(value, key)
   }
 
   const actionKeys = new Set(actions.map(([name]) => name))
@@ -129,6 +122,8 @@ export function resolveViewMapping(
   const warnedMissing = new Set<string>()
   const warnedExtra = new Set<string>()
   const warnedShape = new Set<string>()
+  const warnedDataShape = new Set<string>()
+  const warnedMissingAction = new Set<string>()
 
   interface ViewResult {
     readonly view: Record<string, unknown> | undefined
@@ -148,8 +143,7 @@ export function resolveViewMapping(
   function reportFailure(result: ViewResult): void {
     if (result === lastFailure) return
     lastFailure = result
-    if (onError) onError(result.error)
-    else reportError(result.error, 'store view')
+    reportError(result.error, 'store view')
   }
 
   function inspectShape(view: Record<string, unknown>): void {
@@ -162,12 +156,16 @@ export function resolveViewMapping(
       )
     }
     for (const key of actionKeys) {
-      if (
-        !Object.prototype.hasOwnProperty.call(view, key) ||
-        typeof view[key] === 'function'
-      ) {
+      if (!Object.prototype.hasOwnProperty.call(view, key)) {
+        if (!warnedMissingAction.has(key)) {
+          warnedMissingAction.add(key)
+          warn(
+            `store view no longer returns action "${key}"; keeping its last definition.`,
+          )
+        }
         continue
       }
+      if (typeof view[key] === 'function') continue
       if (warnedShape.has(key)) continue
       warnedShape.add(key)
       warn(
@@ -194,6 +192,15 @@ export function resolveViewMapping(
         return lastKnown[key]
       }
       const next = view[key]
+      if (typeof next === 'function') {
+        if (!warnedDataShape.has(key)) {
+          warnedDataShape.add(key)
+          warn(
+            `store view key "${key}" became a function; keeping its last value.`,
+          )
+        }
+        return lastKnown[key]
+      }
       lastKnown[key] = next
       return next
     }

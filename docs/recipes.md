@@ -1,6 +1,6 @@
 # 常见用法
 
-> 页面示例默认已在 `app.ts` 调用 `defineConfig()`。本库只有这一种自动接入方式；自定义宿主或测试场景使用 advanced 的 `bindData`。
+> 页面示例默认已在 `app.ts` 调用 `defineConfig()`。本库只有这一种自动接入方式；自定义宿主或测试场景使用 `bindData`。
 
 ## 渐进接入已有项目
 
@@ -22,7 +22,7 @@ Page({
 
 state 与 getters 自动进入 `data`，actions 自动成为页面方法。任何 data / 方法冲突都会在注册时抛错，不会静默跳过。
 
-如果项目有自己的页面/组件包装层，不想接管全局构造器，可以只应用开发模式，再用 `westate/advanced` 的 `bindData()` 手动绑定：
+如果项目有自己的页面/组件包装层，不想接管全局构造器，可以只应用开发模式，再用 `bindData()` 手动绑定：
 
 ```ts
 defineConfig({
@@ -73,7 +73,7 @@ import { computed, defineStore, signal } from 'westate'
 import { cart } from './cart'
 import { user } from './user'
 
-const root = defineStore('root', () => {
+const root = defineStore(() => {
   const cartState = signal(cart.$state)
   const userState = signal(user.$state)
   const summary = computed(
@@ -90,7 +90,7 @@ const root = defineStore('root', () => {
 ```ts
 import { computed, defineStore, signal } from 'westate'
 
-const article = defineStore('article', () => {
+const article = defineStore(() => {
   const loading = signal(false)
   const error = signal('')
   const data = signal<null | { id: number; title: string }>(null)
@@ -113,27 +113,29 @@ const article = defineStore('article', () => {
 })
 ```
 
-action 的自动 `batch` 在第一个 `await` 之前结束；`await` 之后的写入各自触发更新。若希望一次异步回调中的多次写入合并，显式使用 `batch`：
+action 的自动批处理只覆盖第一个 `await` 之前的同步部分。`await` 之后同一 tick 的多次写入仍会被绑定合并成一次 `setData`，但同步订阅会分别收到通知。需要让订阅只收到一次时，把 `await` 后的写入放进另一个同步 action：
 
 ```ts
-import { batch } from 'westate'
-
 async function load() {
   loading(true)
   const result = await request()
-  batch(() => {
-    data(result)
-    loading(false)
-  })
+  applyResult(result)
+}
+
+function applyResult(result: { id: number; title: string }) {
+  data(result)
+  loading(false)
 }
 ```
+
+`applyResult` 需要作为 setup 成员返回，才能按 action 自动批处理。
 
 ## 列表与筛选
 
 ```ts
 import { computed, defineStore, signal } from 'westate'
 
-const todo = defineStore('todos', () => {
+const todo = defineStore(() => {
   const filter = signal<'all' | 'active' | 'done'>('all')
   const todos = signal<
     Array<{ id: string; title: string; done: boolean }>
@@ -189,11 +191,11 @@ store: () => ({
 })
 ```
 
-这会让快照更小，但每次变化都会重建新数组。另一种做法是把行拆成组件，每个组件只绑定自己的 `row.id`。函数视图拿不到组件实例，这种动态 id 场景使用 advanced 的 `bindData`：
+这会让快照更小，但每次变化都会重建新数组。另一种做法是把行拆成组件，每个组件只绑定自己的 `row.id`。函数视图拿不到组件实例，这种动态 id 场景使用 `bindData`：
 
 ```ts
 // components/row/index.ts
-import { bindData } from 'westate/advanced'
+import { bindData } from 'westate'
 import { rowsStore } from '../../stores/rows'
 
 Component({
@@ -209,30 +211,17 @@ Component({
 })
 ```
 
-## 页面显示时刷新
+## 页面显示时不需要刷新
 
-如果页面可能被其他页面修改状态，而当前页面在后台期间没有渲染，可以在 `onShow` 强制同步一次：
-
-```ts
-import { getBinding } from 'westate/advanced'
-
-Page({
-  store: cart,
-  onShow() {
-    getBinding(this)?.refresh()
-  },
-})
-```
-
-`getBinding(instance)` 读取 `defineConfig()` 建立的绑定。通常不需要手动释放，`onUnload` / `detached` 会自动清理。
+绑定在 `onHide` 期间不会停止，后台状态变化仍会写入页面 data；`setData` 失败后下一次 flush 会自动全量重发。因此没有手动刷新 API，`onUnload` / `detached` 会自动清理绑定。
 
 ## 持久化 + 版本迁移
 
 ```ts
-import { persistStore } from 'westate/persist'
+import { persistStore } from 'westate'
 import { settings } from './stores/settings'
 
-persistStore(settings, {
+const persisted = persistStore(settings, {
   key: 'settings',
   paths: ['theme', 'fontSize'],
   version: 3,
@@ -248,23 +237,24 @@ persistStore(settings, {
 })
 ```
 
-在 `app.js` / `app.ts` 中、页面注册之前调用，确保首屏使用恢复后的状态。
+在 `app.js` / `app.ts` 的 async 启动流程中调用。若必须首屏使用恢复后的状态，在进入页面前 `await persisted`；不等待时页面会先渲染默认值，恢复完成后响应式更新。
 
-state 键集合定义后冻结，因此旧存储里已删除或改名的键会被 `$patch` 忽略。需要保留数据就用 `migrate` 映射到当前键，而不是依赖自动合并。
+state 键集合定义后冻结，因此旧存储里已删除或改名的键在恢复时会被忽略。需要保留数据就用 `migrate` 映射到当前键，而不是依赖自动合并。
 
 ## 重置状态（替代 `$reset`）
 
 setup 内缓存初始值，并返回自定义 action：
 
 ```ts
-import { defineStore, signal, snapshot } from 'westate'
+import { defineStore, signal } from 'westate'
+import { snapshot } from 'westate'
 
 const initial = {
   name: 'Ada',
   address: { city: 'London' },
 }
 
-const user = defineStore('user', () => {
+const user = defineStore(() => {
   const profile = signal(snapshot(initial))
 
   function reset() {
@@ -282,29 +272,30 @@ const user = defineStore('user', () => {
 
 store 是模块单例，页面卸载不会销毁它。若需要在退出登录时重置，调用自定义 reset action（见上）。
 
-若某个模块只在特定分包使用，且希望释放订阅：
+若某个模块只在特定分包使用，且希望释放订阅，保存 `$subscribe()` 返回的 stop 并调用：
 
 ```ts
-user.$dispose()
+const stop = user.$subscribe(handleChange)
+stop()
 ```
 
-`$dispose` 只停止 store 级订阅（如 `$subscribe`），不会使页面绑定失效；页面绑定由 `defineConfig()` 在 `onUnload` / `detached` 自动释放。`persistStore` 返回的句柄由调用方单独维护。
+store 本身没有释放方法；页面绑定由 `defineConfig()` 在 `onUnload` / `detached` 自动释放，`persistStore` 返回的句柄由调用方单独维护。
 
 ## 与 `setData` 配合的注意事项
 
 - 不要对已映射的 data key 手动 `setData`，否则会覆盖绑定基线。需要临时 UI 状态时，使用未映射的独立 data 字段。
-- 绑定发送的是路径补丁，页面 `data` 需要能容纳这些路径。`defineConfig()` 已把映射字段放进初始 data；使用 advanced `bindData` 时请确保 `instance.data` 存在对应顶层键，或首次变化会整体赋值。
-- 单次载荷默认上限 512 KiB；超大列表建议分页或组件化。
+- 绑定发送的是路径补丁，页面 `data` 需要能容纳这些路径。`defineConfig()` 已把映射字段放进初始 data；使用 `bindData` 时请确保 `instance.data` 存在对应顶层键，或首次变化会整体赋值。
+- 单次 `setData` 的体积上限由小程序运行时执行；超大列表建议分页或组件化，库不做预检或拆分。
 
 ## 测试
 
-库本身提供了与 Page/Component 无关的 `bindData`，可以传入任何带 `setData` 的对象：
+`bindData` 与 Page/Component 无关，可以传入任何带 `setData` 的对象：
 
 ```ts
-import { reactive } from 'westate'
-import { bindData } from 'westate/advanced'
+import { bindData } from 'westate'
+import { signal } from 'westate'
 
-const count = reactive({ value: 0 })
+const count = signal({ value: 0 })
 const instance = {
   data: { count: 0 },
   calls: [] as any[],
@@ -313,14 +304,14 @@ const instance = {
   },
 }
 
-const binding = bindData(instance, { count: () => count.value })
-count.value = 1
+const binding = bindData(instance, { count: () => count().value })
+count().value = 1
 await Promise.resolve()
 expect(instance.calls).toEqual([{ count: 1 }])
 binding.dispose()
 ```
 
-测试中可用 `flushTaskQueue()` 同步排空微任务。页面/组件测试可以像仓库自身一样伪造 `Page` / `Component` 构造器，或直接实例化 `connectPage` / `connectComponent` 的返回值。
+测试中可 `await Promise.resolve()` 等待微任务后再断言 `setData`。页面/组件测试可以像仓库自身一样伪造 `Page` / `Component` 构造器，或直接用 `bindData()` 构造带 `setData` 的实例。
 
 ## TypeScript 页面实例增强
 

@@ -1,6 +1,6 @@
 const { computed, defineStore, signal } = require('westate')
 
-const counterStore = defineStore('counter', () => {
+const counterStore = defineStore(() => {
   const count = signal(0)
   const history = signal([])
   const double = computed(() => count() * 2)

@@ -282,6 +282,220 @@ describe('reactive', () => {
     expect(state[token]).toBeUndefined()
   })
 
+  it('routes accessor writes through the proxy and tracks getter deps', () => {
+    const state = reactive({
+      first: 'Ada',
+      last: 'Lovelace',
+      age: 30,
+      get full(): string {
+        return `${this.first} ${this.last}`
+      },
+      set full(next: string) {
+        const [first, last] = next.split(' ')
+        this.first = first!
+        this.last = last!
+      },
+    })
+    const firsts: string[] = []
+    const fulls: string[] = []
+    effect(() => {
+      firsts.push(state.first)
+    })
+    effect(() => {
+      fulls.push(state.full)
+    })
+
+    state.age = 31
+    expect(firsts).toEqual(['Ada'])
+    expect(fulls).toEqual(['Ada Lovelace'])
+
+    state.full = 'Grace Hopper'
+    expect(state.first).toBe('Grace')
+    expect(state.last).toBe('Hopper')
+    expect(state.full).toBe('Grace Hopper')
+    expect(firsts).toEqual(['Ada', 'Grace'])
+    expect(fulls).toEqual(['Ada Lovelace', 'Grace Hopper'])
+  })
+
+  it('invokes accessor setters even when the getter value is unchanged', () => {
+    const written: number[] = []
+    const state = reactive({
+      get flag(): number {
+        return 1
+      },
+      set flag(value: number) {
+        written.push(value)
+      },
+    })
+
+    state.flag = 1
+    expect(written).toEqual([1])
+  })
+
+  it('invokes setter-only accessors', () => {
+    const written: unknown[] = []
+    const raw: Record<string, unknown> = {}
+    Object.defineProperty(raw, 'value', {
+      configurable: true,
+      set(value: unknown) {
+        written.push(value)
+      },
+    })
+    const state = reactive(raw)
+
+    state.value = undefined
+    expect(written).toEqual([undefined])
+  })
+
+  it('tracks nested changes through accessor results', () => {
+    const state = reactive({
+      user: { name: 'Ada' },
+      get view() {
+        return this.user
+      },
+    })
+    let runs = 0
+    effect(() => {
+      runs++
+      void state.view
+    })
+
+    state.user.name = 'Grace'
+    expect(runs).toBe(2)
+  })
+
+  it('supports deleting and defining array elements', () => {
+    const state = reactive({ list: [1, 2, 3] })
+    const keys: string[] = []
+    effect(() => {
+      keys.push(Object.keys(state.list).join(','))
+    })
+
+    delete (state.list as unknown as Record<number, number>)[0]
+    expect(state.list[0]).toBeUndefined()
+    expect(state.list.length).toBe(3)
+    expect(keys.at(-1)).toBe('1,2')
+
+    Object.defineProperty(state.list, '0', {
+      value: 9,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    })
+    expect(state.list[0]).toBe(9)
+    expect(keys.at(-1)).toBe('0,1,2')
+  })
+
+  it('treats writing to an array hole as a key addition', () => {
+    const state = reactive({ list: new Array<number | undefined>(2) })
+    const keys: string[] = []
+    effect(() => {
+      keys.push(Object.keys(state.list).join(','))
+    })
+
+    state.list[0] = undefined
+    expect(keys).toEqual(['', '0'])
+  })
+
+  it('keeps array mutator results reactive', () => {
+    const state = reactive({ list: [{ x: 1 }, { x: 2 }] })
+    const removed = state.list.splice(0, 1)
+    expect(isReactive(removed[0])).toBe(true)
+
+    let runs = 0
+    effect(() => {
+      runs++
+      void removed[0]!.x
+    })
+    removed[0]!.x = 5
+    expect(runs).toBe(2)
+
+    const sorted = state.list.sort()
+    expect(sorted).toBe(state.list)
+    expect(isReactive(sorted)).toBe(true)
+  })
+
+  it('reuses proxies for already-reactive nested values', () => {
+    const child = reactive({ x: 1 })
+    const root = reactive({ child })
+
+    expect(root.child).toBe(child)
+    expect(toRaw(root.child)).toBe(toRaw(child))
+  })
+
+  it('tracks symbol-keyed nested values', () => {
+    const token = Symbol('nested')
+    const state = reactive({ [token]: { value: 1 } })
+    let runs = 0
+    effect(() => {
+      runs++
+      void state[token].value
+    })
+
+    state[token].value = 2
+    expect(runs).toBe(2)
+  })
+
+  it('tracks key additions when defining accessors', () => {
+    const state = reactive<Record<string, number>>({ a: 1 })
+    const keys: string[] = []
+    effect(() => {
+      keys.push(Object.keys(state).join(','))
+    })
+
+    Object.defineProperty(state, 'b', {
+      get() {
+        return 2
+      },
+      enumerable: true,
+      configurable: true,
+    })
+    expect(state.b).toBe(2)
+    expect(keys).toEqual(['a', 'a,b'])
+  })
+
+  it('switches between data and accessor properties', () => {
+    const state = reactive<Record<string, number>>({ a: 1 })
+    const seen: number[] = []
+    effect(() => {
+      seen.push(state.a!)
+    })
+
+    Object.defineProperty(state, 'a', {
+      get() {
+        return 2
+      },
+      enumerable: true,
+      configurable: true,
+    })
+    expect(seen.at(-1)).toBe(2)
+
+    Object.defineProperty(state, 'a', {
+      value: 3,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+    expect(seen.at(-1)).toBe(3)
+  })
+
+  it('notifies existing readers when a data property becomes an accessor', () => {
+    const state = reactive<Record<string, number | undefined>>({ a: undefined })
+    const seen: Array<number | undefined> = []
+    effect(() => {
+      seen.push(state.a)
+    })
+
+    Object.defineProperty(state, 'a', {
+      get() {
+        return 2
+      },
+      enumerable: true,
+      configurable: true,
+    })
+    expect(seen.at(-1)).toBe(2)
+  })
+
   it('returns non-plain roots untouched', () => {
     const map = new Map()
     const date = new Date()
@@ -297,6 +511,31 @@ describe('reactive', () => {
     expect(state.map).toBe(map)
   })
 
+  it('rejects non-plain values in snapshot', () => {
+    expect(() => snapshot(reactive({ map: new Map() }))).toThrow(
+      /is a Map/,
+    )
+    expect(() => snapshot(reactive({ set: new Set() }))).toThrow(
+      /is a Set/,
+    )
+    class Box {
+      value = 1
+    }
+    expect(() => snapshot(reactive({ box: new Box() }))).toThrow(
+      /is a Object/,
+    )
+  })
+
+  it('does not expose a raw-proxy escape hatch through Symbol.for', () => {
+    const state = reactive({ count: 0 })
+    expect(
+      (state as Record<PropertyKey, unknown>)[Symbol.for('westate.raw')],
+    ).toBeUndefined()
+    expect(
+      (state as Record<PropertyKey, unknown>)[Symbol.for('westate.isReactive')],
+    ).toBeUndefined()
+  })
+
   it('warns for invalid reactive() input in dev mode', async () => {
     const { setDevMode } = await import('../src/env')
     setDevMode(true)
@@ -305,5 +544,46 @@ describe('reactive', () => {
     expect(spy).toHaveBeenCalled()
     setDevMode(false)
     spy.mockRestore()
+  })
+
+  it('reads frozen objects and arrays without violating proxy invariants', () => {
+    const nested = { n: 1 }
+    const frozen = Object.freeze({ nested })
+    const frozenList = Object.freeze([nested, { n: 2 }])
+    const state = reactive({ frozen, list: frozenList })
+
+    expect(state.frozen.nested).toBe(nested)
+    expect(state.list[0]).toBe(nested)
+    expect(state.list.length).toBe(2)
+    expect(snapshot(state)).toEqual({
+      frozen: { nested: { n: 1 } },
+      list: [{ n: 1 }, { n: 2 }],
+    })
+  })
+
+  it('searches arrays by raw or proxied identity', () => {
+    const first = { id: 1 }
+    const second = { id: 2 }
+    const state = reactive({ list: [first, second] })
+
+    expect(state.list.includes(first)).toBe(true)
+    expect(state.list.indexOf(second)).toBe(1)
+    expect(state.list.lastIndexOf(first)).toBe(0)
+    expect(state.list.indexOf(first, 1)).toBe(-1)
+    expect(state.list.includes({ id: 1 })).toBe(false)
+    expect(state.list.includes(state.list[0]!)).toBe(true)
+  })
+
+  it('tracks array searches inside effects', () => {
+    const state = reactive({ list: [1] })
+    const seen: boolean[] = []
+    effect(() => {
+      seen.push(state.list.includes(1))
+    })
+
+    state.list.push(2)
+    expect(seen).toEqual([true, true])
+    state.list.splice(0, 2)
+    expect(seen).toEqual([true, true, false])
   })
 })

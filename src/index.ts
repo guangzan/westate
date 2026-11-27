@@ -1,7 +1,6 @@
 /**
- * Public API: setup stores, state primitives and automatic page/component
- * integration. Binding handles, low-level primitives and persistence live in
- * their own subpaths (`westate/advanced`, `westate/persist`).
+ * Public API: setup stores, state primitives, automatic page/component
+ * integration, manual binding and persistence.
  */
 export {
   defineStore,
@@ -10,12 +9,23 @@ export {
   type SubscribeOptions,
 } from './store'
 
-export { batch } from './reactivity'
-
 export { computed, signal, type Computed, type Signal } from './signals'
 
-export { reactive, snapshot } from './reactive'
+export { snapshot } from './reactive'
 
-export { type BindOptions } from './binding'
+export {
+  bindData,
+  type DataBinding,
+  type SetDataInstance,
+  type SourceMap,
+} from './binding'
 
 export { defineConfig, type DefineConfigOptions } from './config'
+
+export {
+  persistStore,
+  type MaybePromise,
+  type PersistHandle,
+  type PersistOptions,
+  type PersistStorage,
+} from './persist'

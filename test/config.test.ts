@@ -15,7 +15,7 @@ let originalPage: any
 let originalComponent: any
 
 function createStore() {
-  return defineStore('config', () => {
+  return defineStore(() => {
     const count = signal(0)
     const user = signal({ name: 'Ada' })
     const double = computed(() => count() * 2)

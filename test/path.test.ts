@@ -28,8 +28,34 @@ describe('path helpers', () => {
     expect(target.new.nested.value).toBe(1)
   })
 
+  it('keeps non-canonical numeric-looking keys as strings', () => {
+    expect(parsePath('007')).toEqual(['007'])
+    expect(parsePath('0')).toEqual([0])
+    expect(parsePath('10')).toEqual([10])
+
+    const target: Record<string, unknown> = { '007': 1, 7: 2 }
+    expect(getByPath(target, '7')).toBe(2)
+    expect(getByPath(target, '007')).toBe(1)
+  })
+
   it('throws when an intermediate segment is a primitive', () => {
     expect(() => setByPath({ a: 1 }, 'a.b', 2)).toThrow(/not an object/)
     expect(() => setByPath({}, '', 1)).toThrow(/empty path/)
+  })
+
+  it('can skip missing intermediate segments instead of creating them', () => {
+    const target: Record<string, any> = { user: null, list: [], profile: {} }
+
+    expect(setByPath(target, 'user.name', 'Ada', { create: false })).toBe(false)
+    expect(setByPath(target, 'list[0].title', 'x', { create: false })).toBe(
+      false,
+    )
+    expect(setByPath(target, 'profile.name', 'Ada', { create: false })).toBe(
+      true,
+    )
+
+    expect(target.user).toBeNull()
+    expect(target.list).toEqual([])
+    expect(target.profile.name).toBe('Ada')
   })
 })

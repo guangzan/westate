@@ -11,6 +11,7 @@ import {
   trackReactiveValue,
 } from './reactive'
 import { queueTask } from './scheduler'
+import { getMutationEpoch } from './shared'
 import {
   isComputedValue,
   isSignalValue,
@@ -25,8 +26,8 @@ export type StoreSubscriber = (value: any, previous: any) => void
 export interface SubscribeOptions<T = any> {
   /** Subscribe to specific paths instead of the whole state tree. */
   paths?: readonly string[]
-  /** Custom selector. Takes precedence over `paths`. */
-  selector?: (store: T) => any
+  /** Custom selector over state only. Takes precedence over `paths`. */
+  selector?: (state: T) => any
   /** Call the subscriber synchronously with the initial value. */
   immediate?: boolean
   /**
@@ -100,17 +101,11 @@ export type StoreActions<T> = {
 }
 
 export interface StoreBase<T extends object> {
-  readonly $id: string
   readonly $state: StoreState<T>
-  readonly $disposed: boolean
-  $patch(
-    partial: Partial<StoreState<T>> | ((state: StoreState<T>) => void),
-  ): void
   $subscribe(
     callback: StoreSubscriber,
-    options?: SubscribeOptions<Store<T>>,
+    options?: SubscribeOptions<StoreState<T>>,
   ): EffectStop
-  $dispose(): void
 }
 
 export type Store<T extends object> = StoreState<T> &
@@ -118,27 +113,7 @@ export type Store<T extends object> = StoreState<T> &
   StoreActions<T> &
   StoreBase<T>
 
-const SPECIAL_KEYS = new Set<string>([
-  '$id',
-  '$state',
-  '$patch',
-  '$subscribe',
-  '$dispose',
-  '$disposed',
-])
-
-function assertId(id: unknown): asserts id is string {
-  if (id !== null && typeof id === 'object') {
-    throw new TypeError(
-      '[westate] defineStore(id, setup) requires a non-empty string id; the options-object form is not supported.',
-    )
-  }
-  if (typeof id !== 'string' || id.trim() === '') {
-    throw new TypeError(
-      '[westate] defineStore(id, setup) requires a non-empty string id.',
-    )
-  }
-}
+const SPECIAL_KEYS = new Set<string>(['$state', '$subscribe'])
 
 function assertKey(key: string): void {
   if (key.startsWith('$')) {
@@ -155,7 +130,7 @@ function assertKey(key: string): void {
  * Defines a signal-backed setup store.
  *
  * ```ts
- * export const counter = defineStore('counter', () => {
+ * export const counter = defineStore(() => {
  *   const count = signal(0)
  *   const double = computed(() => count() * 2)
  *   function increment(step = 1) {
@@ -168,13 +143,11 @@ function assertKey(key: string): void {
  * The setup runs synchronously once. State keys are fixed at definition.
  */
 export function defineStore<T extends object>(
-  id: string,
   setup: () => T & (T extends SetupMembers<T> ? unknown : InvalidSetup<T>),
 ): Store<T> {
-  assertId(id)
   if (typeof setup !== 'function') {
     throw new TypeError(
-      '[westate] defineStore(id, setup) requires a setup function; the options-object form is not supported.',
+      '[westate] defineStore(setup) requires a setup function; the options-object form is not supported.',
     )
   }
 
@@ -234,56 +207,15 @@ export function defineStore<T extends object>(
   const state = reactive(stateTarget)
   lockReactiveKeys(state, stateKeys)
 
-  const stops = new Set<EffectStop>()
   const actionCache = new Map<string, AnyFunction>()
-  let disposed = false
   let store!: Store<T>
-
-  function patch(
-    partial: Partial<StoreState<T>> | ((state: StoreState<T>) => void),
-  ): void {
-    if (typeof partial === 'function') {
-      batch(() => partial(state as StoreState<T>))
-      return
-    }
-    if (
-      partial === null ||
-      typeof partial !== 'object' ||
-      Array.isArray(partial)
-    ) {
-      if (isDevMode()) warn('$patch() expects an object or a function.')
-      return
-    }
-    batch(() => {
-      for (const key of Object.keys(partial as Record<string, unknown>)) {
-        if (key === '__proto__') {
-          if (isDevMode()) warn('$patch() ignored a "__proto__" key.')
-          continue
-        }
-        const stateSignal = stateSignals.get(key)
-        if (stateSignal === undefined) {
-          if (isDevMode()) {
-            warn(
-              `$patch() ignored unknown state key "${key}"; state keys are fixed at definition.`,
-            )
-          }
-          continue
-        }
-        stateSignal((partial as Record<string, unknown>)[key])
-      }
-    })
-  }
 
   function subscribe(
     callback: StoreSubscriber,
-    subscribeOptions: SubscribeOptions<Store<T>> = {},
+    subscribeOptions: SubscribeOptions<StoreState<T>> = {},
   ): EffectStop {
     if (typeof callback !== 'function') {
       throw new TypeError('[westate] $subscribe() expects a callback.')
-    }
-    if (disposed) {
-      if (isDevMode()) warn('$subscribe() called on a disposed store.')
-      return () => {}
     }
 
     const flushMode = subscribeOptions.flush ?? 'sync'
@@ -293,12 +225,12 @@ export function defineStore<T extends object>(
 
     const select = (): unknown => {
       if (typeof subscribeOptions.selector === 'function') {
-        return subscribeOptions.selector(store)
+        return subscribeOptions.selector(state as unknown as StoreState<T>)
       }
       if (subscribeOptions.paths !== undefined) {
         const selected: Record<string, unknown> = {}
         for (const path of subscribeOptions.paths) {
-          selected[path] = getByPath(store, path)
+          selected[path] = getByPath(state, path)
         }
         return selected
       }
@@ -310,10 +242,13 @@ export function defineStore<T extends object>(
     let first = true
     let pending = false
     let stopped = false
+    let checking = false
+    let recheckRuns = 0
 
     const notify = (): void => {
       const oldValue = previous
       previous = latest
+      const epoch = getMutationEpoch()
       untrack(() => {
         try {
           callback(latest, oldValue)
@@ -321,10 +256,44 @@ export function defineStore<T extends object>(
           onError(error)
         }
       })
+      if (getMutationEpoch() !== epoch) scheduleRecheck()
+    }
+
+    const deliver = (): void => {
+      if (deepEqual(latest, previous)) {
+        previous = latest
+        return
+      }
+      notify()
+    }
+
+    const scheduleRecheck = (): void => {
+      if (checking) return
+      if (recheckRuns >= 100) {
+        warn('$subscribe() re-entered too many times.')
+        return
+      }
+      checking = true
+      queueTask(() => {
+        checking = false
+        if (stopped) return
+        recheckRuns++
+        let next: unknown
+        try {
+          next = untrack(() => snapshot(select()))
+        } catch (error) {
+          onError(error)
+          return
+        }
+        if (deepEqual(next, latest)) return
+        latest = next
+        deliver()
+      })
     }
 
     const stop = effect(() => {
       if (stopped) return
+      recheckRuns = 0
       try {
         const next = snapshot(select())
         if (first) {
@@ -332,6 +301,7 @@ export function defineStore<T extends object>(
           previous = next
           latest = next
           if (subscribeOptions.immediate) {
+            const epoch = getMutationEpoch()
             untrack(() => {
               try {
                 callback(next, undefined)
@@ -339,14 +309,14 @@ export function defineStore<T extends object>(
                 onError(error)
               }
             })
+            if (getMutationEpoch() !== epoch) scheduleRecheck()
           }
           return
         }
 
         latest = next
         if (flushMode === 'sync') {
-          if (!deepEqual(next, previous)) notify()
-          else previous = next
+          deliver()
           return
         }
 
@@ -354,12 +324,8 @@ export function defineStore<T extends object>(
         pending = true
         queueTask(() => {
           pending = false
-          if (stopped || disposed) return
-          if (deepEqual(latest, previous)) {
-            previous = latest
-            return
-          }
-          notify()
+          if (stopped) return
+          deliver()
         })
       } catch (error) {
         // A selector may throw or `snapshot()` may reject the selected value.
@@ -374,35 +340,26 @@ export function defineStore<T extends object>(
       if (stopped) return
       stopped = true
       stop()
-      stops.delete(disposeSubscription)
     }
-    stops.add(disposeSubscription)
     return disposeSubscription
   }
 
-  function dispose(): void {
-    if (disposed) return
-    disposed = true
-    for (const stop of stops) stop()
-    stops.clear()
-  }
-
   const specials: Record<string, unknown> = {
-    $id: id,
     $state: state,
-    $patch: patch,
     $subscribe: subscribe,
-    $dispose: dispose,
   }
 
   store = new Proxy(Object.create(null) as Store<T>, {
     get(target, key, receiver) {
-      if (key === '$disposed') return disposed
       if (typeof key === 'string' && SPECIAL_KEYS.has(key)) return specials[key]
       if (typeof key === 'symbol') return Reflect.get(target, key, receiver)
 
       const getter = getters.get(key)
-      if (getter !== undefined) return getter()
+      if (getter !== undefined) {
+        const value = getter()
+        trackReactiveValue(value)
+        return value
+      }
 
       const actionDefinition = actions.get(key)
       if (actionDefinition !== undefined) {

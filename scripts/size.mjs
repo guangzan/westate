@@ -4,11 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const files = [
-  { name: 'dist/index.mjs', limit: 15 * 1024 },
-  { name: 'dist/advanced.mjs', limit: 12 * 1024 },
-  { name: 'dist/persist.mjs', limit: 6 * 1024 },
-]
+const files = [{ name: 'dist/index.mjs', limit: 14 * 1024 }]
 
 let failed = false
 
@@ -22,6 +18,14 @@ for (const file of files) {
   if (!pass) failed = true
   console.log(
     `${file.name.padEnd(20)} raw ${(buffer.length / 1024).toFixed(1)} KiB  gzip ${(gzip / 1024).toFixed(1)} KiB  brotli ${(brotli / 1024).toFixed(1)} KiB  limit ${(file.limit / 1024).toFixed(0)} KiB  ${pass ? '✓' : '✗'}`,
+  )
+}
+
+const cjs = await readFile(path.join(root, 'dist/index.cjs'), 'utf8')
+if (/require\(['"]alien-signals['"]\)/.test(cjs)) {
+  failed = true
+  console.error(
+    'dist/index.cjs still requires alien-signals; CJS must be self-contained for WeChat npm builds.',
   )
 }
 

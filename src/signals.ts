@@ -2,8 +2,10 @@ import { isPlainObject } from './equal'
 import {
   computed as alienComputed,
   signal as alienSignal,
+  untrack,
 } from './reactivity'
 import { reactive } from './reactive'
+import { bumpMutationEpoch } from './shared'
 
 /** Brand attached to `signal()` results. */
 export const SIGNAL_BRAND = Symbol.for('westate.signal')
@@ -33,7 +35,8 @@ function toStateValue(value: unknown): unknown {
 
 /**
  * Creates a state signal. Plain objects and arrays are wrapped with
- * `reactive()` on creation and on every write; `markRaw()` opts out.
+ * `reactive()` on creation and on every write; other objects (`Date`, `Map`,
+ * `Set`, class instances) are stored as-is.
  */
 export function signal<T>(): Signal<T | undefined>
 export function signal<T>(initialValue: T): Signal<T>
@@ -43,7 +46,10 @@ export function signal<T>(...args: [] | [T]): Signal<T | undefined> {
   const raw = alienSignal(initial)
   const wrapped = ((...next: unknown[]) => {
     if (next.length === 0) return raw()
-    raw(toStateValue(next[0]))
+    const value = toStateValue(next[0])
+    if (Object.is(untrack(raw), value)) return
+    raw(value)
+    bumpMutationEpoch()
   }) as Signal<T | undefined>
   Object.defineProperty(wrapped, SIGNAL_BRAND, { value: true })
   return wrapped

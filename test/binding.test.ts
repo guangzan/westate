@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bindData } from '../src/binding'
+import { bindData, getBinding } from '../src/binding'
 import { deepEqual } from '../src/equal'
 import { signal } from '../src/reactivity'
 import { reactive } from '../src/reactive'
@@ -15,6 +15,20 @@ describe('bindData', () => {
 
     expect(instance.calls).toEqual([])
     binding.dispose()
+  })
+
+  it('returns a handle that only exposes dispose', () => {
+    const count = signal(0)
+    const instance = createInstance({ count: 0 })
+    const handle = bindData(instance, { count: () => count() })
+
+    expect(Object.keys(handle)).toEqual(['dispose'])
+    expect('keys' in handle).toBe(false)
+    expect('flush' in handle).toBe(false)
+    expect('disposed' in handle).toBe(false)
+
+    const { dispose } = handle
+    dispose()
   })
 
   it('keeps nested object identity in data while sending minimal patches', () => {
@@ -177,19 +191,6 @@ describe('bindData', () => {
     binding.dispose()
   })
 
-  it('supports sync scheduling', () => {
-    const count = signal(0)
-    const instance = createInstance({ count: 0 })
-    const binding = bindData(instance, { count: () => count() }, {
-      scheduler: 'sync',
-    })
-    expect(instance.calls).toEqual([])
-
-    count(1)
-    expect(instance.calls).toEqual([{ count: 1 }])
-    binding.dispose()
-  })
-
   it('stops reacting after dispose', () => {
     const count = signal(0)
     const instance = createInstance({ count: 0 })
@@ -198,103 +199,49 @@ describe('bindData', () => {
     count(1)
     flushTaskQueue()
     expect(instance.calls).toEqual([])
-    expect(binding.disposed).toBe(true)
-  })
-
-  it('refresh forces a full sync', () => {
-    const state = reactive({ user: { name: 'Ada' } })
-    const instance = createInstance({ user: { name: 'Ada' } })
-    const binding = bindData(instance, { user: () => state.user })
-    flushTaskQueue()
-
-    instance.data.user = { name: 'stale' }
-    binding.refresh()
-    expect(instance.calls.at(-1)).toEqual({ user: { name: 'Ada' } })
-    binding.dispose()
+    expect(getBinding(instance)).toBeUndefined()
   })
 
   it('reports source errors and setData errors', () => {
-    const onError = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const state = reactive({ value: 1 })
     const instance = createInstance({ value: 0 })
-    const binding = bindData(
-      instance,
-      {
+    try {
+      const binding = bindData(instance, {
         value: () => {
           void state.value
           throw new Error('selector failed')
         },
-      },
-      { onError },
-    )
-    expect(onError).toHaveBeenCalledWith(
-      expect.any(Error),
-      'value',
-    )
-    binding.dispose()
+      })
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('binding "value"'),
+        expect.any(Error),
+      )
+      binding.dispose()
 
-    const onError2 = vi.fn()
-    const count = signal(0)
-    const broken = createInstance({ count: 0 })
-    broken.setData = () => {
-      throw new Error('setData failed')
+      const count = signal(0)
+      const broken = createInstance({ count: 0 })
+      broken.setData = () => {
+        throw new Error('setData failed')
+      }
+      const binding2 = bindData(broken, { count: () => count() })
+      count(1)
+      flushTaskQueue()
+      expect(errorSpy).toHaveBeenLastCalledWith(
+        expect.stringContaining('[westate] binding'),
+        expect.any(Error),
+      )
+      binding2.dispose()
+    } finally {
+      errorSpy.mockRestore()
     }
-    const binding2 = bindData(broken, { count: () => count() }, {
-      onError: onError2,
-    })
-    count(1)
-    flushTaskQueue()
-    expect(onError2).toHaveBeenCalled()
-    binding2.dispose()
-  })
-
-  it('splits payloads by size', () => {
-    const onError = vi.fn()
-    const state = reactive({
-      a: 'x'.repeat(100),
-      b: 'y'.repeat(100),
-      c: 'z'.repeat(100),
-    })
-    const instance = createInstance({})
-    const binding = bindData(
-      instance,
-      { a: () => state.a, b: () => state.b, c: () => state.c },
-      { maxPayloadBytes: 180, onError },
-    )
-    flushTaskQueue()
-
-    expect(instance.calls.length).toBeGreaterThan(1)
-    expect(instance.data).toMatchObject(state)
-    binding.dispose()
-  })
-
-  it('sends one key per chunk when the payload exceeds the limit', () => {
-    const state = reactive({
-      a: 'x'.repeat(100),
-      b: 'y'.repeat(100),
-      c: 'z'.repeat(100),
-    })
-    const instance = createInstance({})
-    const binding = bindData(
-      instance,
-      { a: () => state.a, b: () => state.b, c: () => state.c },
-      { maxPayloadBytes: 180 },
-    )
-    flushTaskQueue()
-
-    expect(instance.calls).toHaveLength(3)
-    for (const call of instance.calls) {
-      expect(Object.keys(call)).toHaveLength(1)
-    }
-    expect(instance.data).toMatchObject(state)
-    binding.dispose()
   })
 
   it('resends full values after a setData failure', () => {
     const state = reactive({ user: { name: 'Ada' } })
     const instance = createInstance({ user: { name: 'Ada' } })
     const original = instance.setData.bind(instance)
-    const onError = vi.fn()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     let failNext = true
     instance.setData = (payload, callback) => {
       if (failNext) {
@@ -304,21 +251,61 @@ describe('bindData', () => {
       original(payload, callback)
     }
 
-    const binding = bindData(instance, { user: () => state.user }, { onError })
-    flushTaskQueue()
-    expect(instance.calls).toEqual([])
+    try {
+      const binding = bindData(instance, { user: () => state.user })
+      flushTaskQueue()
+      expect(instance.calls).toEqual([])
 
-    state.user.name = 'Grace'
-    flushTaskQueue()
-    expect(onError).toHaveBeenCalledTimes(1)
-    // The failed setData left the page data unchanged.
-    expect(instance.data.user).toEqual({ name: 'Ada' })
+      state.user.name = 'Grace'
+      flushTaskQueue()
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      // The failed setData left the page data unchanged.
+      expect(instance.data.user).toEqual({ name: 'Ada' })
 
-    state.user.name = 'Linus'
-    flushTaskQueue()
-    expect(instance.calls.at(-1)).toEqual({ user: { name: 'Linus' } })
-    expect(instance.data.user).toEqual({ name: 'Linus' })
-    binding.dispose()
+      state.user.name = 'Linus'
+      flushTaskQueue()
+      expect(instance.calls.at(-1)).toEqual({ user: { name: 'Linus' } })
+      expect(instance.data.user).toEqual({ name: 'Linus' })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('retries a failed key when another key changes', () => {
+    const state = reactive({ count: 0, other: 0 })
+    const instance = createInstance({ count: 0, other: 0 })
+    const original = instance.setData.bind(instance)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let failNext = true
+    instance.setData = (payload, callback) => {
+      if (failNext) {
+        failNext = false
+        throw new Error('setData failed')
+      }
+      original(payload, callback)
+    }
+
+    try {
+      const binding = bindData(instance, {
+        count: () => state.count,
+        other: () => state.other,
+      })
+      flushTaskQueue()
+
+      state.count = 1
+      flushTaskQueue()
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(instance.data.count).toBe(0)
+
+      state.other = 1
+      flushTaskQueue()
+      expect(instance.calls.at(-1)).toEqual({ count: 1, other: 1 })
+      expect(instance.data).toMatchObject({ count: 1, other: 1 })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 
   it('treats constructor/prototype as unsafe nested keys', () => {
@@ -343,6 +330,52 @@ describe('bindData', () => {
     expect(() => bindData(instance, { ['__proto__']: () => 1 })).toThrow(
       /Invalid data key/,
     )
+  })
+
+  it('rejects rebinding an instance until the current binding is disposed', () => {
+    const instance = createInstance({ count: 0 })
+    const binding = bindData(instance, { count: () => 0 })
+    expect(() => bindData(instance, { count: () => 0 })).toThrow(
+      /existing binding/,
+    )
+    binding.dispose()
+    const rebound = bindData(instance, { count: () => 0 })
+    rebound.dispose()
+  })
+
+  it('supports sources that select data using instance properties', () => {
+    const members = reactive({
+      ada: { name: 'Ada Lovelace' },
+      grace: { name: 'Grace Hopper' },
+    })
+    const instance = createInstance({ name: 'Grace Hopper' })
+    instance.properties = { memberId: 'grace' }
+    const binding = bindData(instance, {
+      name: () => members[instance.properties.memberId as 'ada' | 'grace'].name,
+    })
+    flushTaskQueue()
+    expect(instance.calls).toEqual([])
+
+    members.grace.name = 'Grace B. Hopper'
+    flushTaskQueue()
+    expect(instance.data.name).toBe('Grace B. Hopper')
+
+    // Properties are not reactive sources; rebind after changing them.
+    instance.properties.memberId = 'ada'
+    flushTaskQueue()
+    expect(instance.data.name).toBe('Grace B. Hopper')
+
+    binding.dispose()
+    const rebound = bindData(instance, {
+      name: () => members[instance.properties.memberId as 'ada' | 'grace'].name,
+    })
+    flushTaskQueue()
+    expect(instance.data.name).toBe('Ada Lovelace')
+
+    members.ada.name = 'Ada King'
+    flushTaskQueue()
+    expect(instance.data.name).toBe('Ada King')
+    rebound.dispose()
   })
 })
 

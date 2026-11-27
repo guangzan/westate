@@ -1,33 +1,27 @@
 import {
-  batch,
+  bindData,
   computed,
   defineConfig,
   defineStore,
-  reactive,
+  persistStore,
   signal,
   snapshot,
-  type BindOptions,
   type Computed,
+  type DataBinding,
   type DefineConfigOptions,
+  type MaybePromise,
+  type PersistHandle,
+  type PersistStorage,
+  type SetDataInstance,
   type Signal,
+  type SourceMap,
   type Store,
 } from 'westate'
-import {
-  bindData,
-  flushTaskQueue,
-  getBinding,
-  isReactive,
-  markRaw,
-  toRaw,
-  type DataBinding,
-  type Reactive,
-  type SetDataInstance,
-} from 'westate/advanced'
-import { persistStore, type PersistHandle } from 'westate/persist'
+import * as main from 'westate'
 
 declare function Page(options: any): void
 
-const counter = defineStore('counter', () => {
+const counter = defineStore(() => {
   const count = signal(0)
   const user = signal({ name: 'Ada' })
   const items = signal<string[]>([])
@@ -87,7 +81,7 @@ const interfaceSetup = (): InterfaceSetup => {
   }
 }
 
-const fromInterface = defineStore('interface', interfaceSetup)
+const fromInterface = defineStore(interfaceSetup)
 const interfaceDouble: number = fromInterface.double
 void interfaceDouble
 
@@ -102,12 +96,10 @@ const countValue: number = counter.count
 const doubled: number = counter.double
 const label: string = counter.label
 const user: { name: string } = counter.user
-const id: string = counter.$id
 void countValue
 void doubled
 void label
 void user
-void id
 
 counter.count = 2
 counter.user.name = 'Grace'
@@ -116,13 +108,6 @@ counter.increment(2)
 counter.rename('Grace')
 const readValue: number = counter.read()
 void readValue
-
-counter.$patch({ count: 3 })
-counter.$patch((state) => {
-  state.count = 4
-  state.user.name = 'Grace'
-  state.items.push('x')
-})
 
 const stop = counter.$subscribe((value, previous) => {
   const next: number = value.count
@@ -142,24 +127,24 @@ const selectedStop = counter.$subscribe(
 )
 selectedStop()
 
-counter.$dispose()
-const disposed: boolean = counter.$disposed
-void disposed
-
 // @ts-expect-error getters are readonly
 counter.double = 1
-// @ts-expect-error $id is readonly
-counter.$id = 'other'
+// @ts-expect-error $id was removed
+counter.$id
+// @ts-expect-error $patch was removed
+counter.$patch({ count: 1 })
+// @ts-expect-error $dispose was removed
+counter.$dispose()
+// @ts-expect-error $disposed was removed
+void counter.$disposed
 // @ts-expect-error $state only contains state keys
 counter.$state.missing = 1
-// @ts-expect-error $patch only accepts state keys
-counter.$patch({ missing: 1 })
 // @ts-expect-error $reset was removed
 counter.$reset()
 // @ts-expect-error setup members must be signal/computed/function
-defineStore('invalid', () => ({ label: 'nope' }))
+defineStore(() => ({ label: 'nope' }))
 // @ts-expect-error the options form was removed
-defineStore('invalid', { state: () => ({ count: 0 }) })
+defineStore({ state: () => ({ count: 0 }) })
 
 const configOptions: DefineConfigOptions = {
   patchPage: true,
@@ -168,21 +153,10 @@ const configOptions: DefineConfigOptions = {
 }
 defineConfig(configOptions)
 
-const bindOptions: BindOptions = {
-  scheduler: 'microtask',
-  maxPayloadBytes: 512 * 1024,
-  onError: (error) => void error,
-}
-
 Page({
   store: counter,
-  binding: bindOptions,
   onLoad() {
     void this.$store
-  },
-  onShow() {
-    const binding: DataBinding | undefined = getBinding(this)
-    binding?.refresh()
   },
 })
 
@@ -192,26 +166,15 @@ Page({
     label: `${counter.user.name}: ${counter.double}`,
     increment: counter.increment,
   }),
-  onShow() {
-    getBinding(this)?.refresh()
-  },
 })
 
-const local = reactive({ value: 0 })
-local.value++
-const plain = snapshot(local)
+const local = signal({ value: 0 })
+local().value++
+const plain = snapshot(local())
 void plain.value
-void isReactive(local)
-void toRaw(local)
-void markRaw({ huge: true })
 
-const state: Reactive<{ nested: { value: number } }> = reactive({
-  nested: { value: 1 },
-})
-batch(() => {
-  state.nested.value = 2
-})
-flushTaskQueue()
+const state = signal<{ nested: { value: number } }>({ nested: { value: 1 } })
+state().nested.value = 2
 
 const instance: SetDataInstance = {
   data: {},
@@ -219,12 +182,56 @@ const instance: SetDataInstance = {
     void payload
   },
 }
-bindData(instance, { count: () => counter.count })
+const sources: SourceMap = {
+  count: () => counter.count,
+}
+const manualBinding: DataBinding = bindData(instance, sources)
+manualBinding.dispose()
+// @ts-expect-error the binding handle only exposes dispose()
+manualBinding.flush()
 
-export const persisted: PersistHandle = persistStore(counter, {
+// @ts-expect-error getBinding is internal
+void main.getBinding
+// @ts-expect-error batch is internal
+void main.batch
+// @ts-expect-error markRaw is internal
+void main.markRaw
+// @ts-expect-error manual refresh is not part of the public API
+void main.refreshBinding
+
+// @ts-expect-error bindData no longer accepts options
+bindData(instance, sources, { onError: (error: unknown) => void error })
+
+counter.$subscribe(
+  (value) => void value,
+  {
+    selector: (state) => {
+      // @ts-expect-error selectors only receive state, not actions
+      return state.increment()
+    },
+  },
+)
+
+const asyncStorage: PersistStorage = {
+  get: async () => null,
+  set: async () => {},
+  remove: async () => {},
+}
+
+const maybeSaved: MaybePromise<unknown> = Promise.resolve({ count: 1 })
+
+export const persisted: Promise<PersistHandle> = persistStore(counter, {
   key: 'counter',
   paths: ['count'],
   version: 2,
-  selector: (store) => store.count,
-  migrate: (saved) => saved,
+  storage: asyncStorage,
+  selector: (state) => {
+    // @ts-expect-error selectors only receive state, not actions
+    state.increment()
+    return state.count
+  },
+  migrate: (saved) => {
+    void maybeSaved
+    return saved
+  },
 })

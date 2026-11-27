@@ -18,7 +18,11 @@ export function parsePath(path: string): Array<string | number> {
     if (FORBIDDEN_KEYS.has(part)) {
       throw new TypeError(`Unsafe path segment "${part}" in "${path}"`)
     }
-    result.push(/^\d+$/.test(part) ? Number(part) : part)
+    // Only convert canonical numeric segments. Keys such as "007" keep their
+    // exact string form instead of silently becoming 7.
+    result.push(
+      /^\d+$/.test(part) && !/^0\d/.test(part) ? Number(part) : part,
+    )
   }
 
   return result
@@ -38,22 +42,33 @@ export function getByPath(source: unknown, path: string): unknown {
 /**
  * Writes a value into `target` following a dotted path, creating plain objects
  * for missing intermediate segments. Reactive writes are tracked.
+ *
+ * When `create` is false, a missing or non-object intermediate segment makes
+ * the write a no-op and returns `false` instead of materialising or throwing.
  */
-export function setByPath(target: unknown, path: string, value: unknown): void {
+export function setByPath(
+  target: unknown,
+  path: string,
+  value: unknown,
+  options: { create?: boolean } = {},
+): boolean {
   const segments = parsePath(path)
   if (segments.length === 0) {
     throw new TypeError('Cannot set an empty path')
   }
 
+  const create = options.create !== false
   let current = target as Record<string | number, unknown>
   for (let i = 0; i < segments.length - 1; i++) {
     const segment = segments[i]!
     const nextSegment = segments[i + 1]!
     let next = current[segment]
     if (next === null || next === undefined) {
+      if (!create) return false
       next = typeof nextSegment === 'number' ? [] : {}
       current[segment] = next
     } else if (typeof next !== 'object') {
+      if (!create) return false
       throw new TypeError(
         `Cannot set "${path}": segment "${String(segment)}" is not an object`,
       )
@@ -62,4 +77,5 @@ export function setByPath(target: unknown, path: string, value: unknown): void {
   }
 
   current[segments[segments.length - 1]!] = value
+  return true
 }

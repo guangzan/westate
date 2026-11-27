@@ -26,23 +26,12 @@
       "require": "./dist/index.cjs",
       "default": "./dist/index.mjs"
     },
-    "./advanced": {
-      "types": "./dist/advanced.d.ts",
-      "import": "./dist/advanced.mjs",
-      "require": "./dist/advanced.cjs",
-      "default": "./dist/advanced.mjs"
-    },
-    "./persist": {
-      "types": "./dist/persist.d.ts",
-      "import": "./dist/persist.mjs",
-      "require": "./dist/persist.cjs",
-      "default": "./dist/persist.mjs"
-    },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "docs",
+    "docs/api.md",
+    "docs/recipes.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -51,8 +40,8 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "node scripts/clean.mjs && tsup",
+    "dev": "node scripts/clean.mjs && tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

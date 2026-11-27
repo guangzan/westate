@@ -6,7 +6,7 @@ const initialUser = {
   followers: 128,
 }
 
-const userStore = defineStore('user', () => {
+const userStore = defineStore(() => {
   const user = signal({ ...initialUser })
   const displayName = computed(() => user().name)
   const initials = computed(() =>
