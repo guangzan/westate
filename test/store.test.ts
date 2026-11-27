@@ -16,19 +16,19 @@ function createCounter() {
     const count = signal(0)
     const user = signal({ name: 'Ada' })
     const items = signal<string[]>([])
-    const double = computed(() => count() * 2)
-    const greeting = computed(() => `Hello ${user().name}`)
+    const double = computed(() => count.value * 2)
+    const greeting = computed(() => `Hello ${user.value.name}`)
     function increment(step = 1) {
-      count(count() + step)
+      count.value = count.value + step
     }
     function addItem(item: string) {
-      items().push(item)
+      items.value.push(item)
     }
     function rename(name: string) {
-      user().name = name
+      user.value.name = name
     }
     function read(): number {
-      return count()
+      return count.value
     }
     return {
       count,
@@ -86,9 +86,9 @@ describe('defineStore', () => {
   it('keeps zero-argument actions and computed getters distinct', () => {
     const store = defineStore(() => {
       const count = signal(1)
-      const double = computed(() => count() * 2)
+      const double = computed(() => count.value * 2)
       function read(): number {
-        return count()
+        return count.value
       }
       return { count, double, read }
     })
@@ -105,8 +105,8 @@ describe('defineStore', () => {
       const a = signal(0)
       const b = signal(0)
       function resetBoth() {
-        a(1)
-        b(2)
+        a.value = 1
+        b.value = 2
       }
       return { a, b, resetBoth }
     })
@@ -303,7 +303,7 @@ describe('defineStore', () => {
       const count = signal(1)
       function recordThis(this: unknown) {
         seen = this
-        return count()
+        return count.value
       }
       return { count, recordThis }
     })

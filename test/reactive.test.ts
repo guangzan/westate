@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isReactive, markRaw, reactive, snapshot, toRaw } from '../src/reactive'
-import { batch, computed, effect, untrack } from '../src/reactivity'
+import { batch, computed, effect, untracked } from '../src/reactivity'
 
 describe('reactive', () => {
   it('tracks primitive properties independently', () => {
@@ -144,12 +144,12 @@ describe('reactive', () => {
     expect(seen).toEqual([0, 3])
   })
 
-  it('supports untrack', () => {
+  it('supports untracked', () => {
     const state = reactive({ a: 1, b: 2 })
     const seen: number[] = []
     effect(() => {
       seen.push(state.a)
-      untrack(() => state.b)
+      untracked(() => state.b)
     })
 
     state.b = 3

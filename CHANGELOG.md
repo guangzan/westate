@@ -4,13 +4,15 @@
 
 ### 破坏性变更
 
+- 状态原语改为 [Preact Signals](https://preactjs.com/guide/v10/signals/#api) 形状：`signal(initial?)` 返回可写信号，用 `.value` 读写，并提供 `.peek()` / `.subscribe(fn)` / `valueOf()` / `toString()` / `toJSON()`；`computed(getter)` 返回只读信号，同样用 `.value` 读取。此前的可调用形式 `count()` / `count(2)` / `double()` 不再支持。
+- 新增并公开 `effect(fn)`、`batch(fn)`、`untracked(fn)`、`action(fn)` 以及 `ReadonlySignal<T>` / `EffectStop` 类型；`untrack()` 更名为 `untracked()`。`batch` 由此前不公开变为公开。
 - `persistStore()` 改为异步函数，返回 `Promise<PersistHandle>`；恢复不再保证在页面注册前同步完成。
 - `PersistStorage` 的 `get` / `set` / `remove` 允许返回 Promise；默认 storage 优先使用微信异步 API，其次 `wx.*StorageSync`、`localStorage`、内存。
 - `PersistHandle` 的 `stop()` / `flush()` / `clear()` 改为返回 `Promise<void>`；写入采用单队列 + latest-wins，`stop()` 先停订阅再 flush，`clear()` 等待在途写入后删除。
 - `persistStore()` 的 `migrate` / `apply` 允许返回 Promise；`selector` 必须同步，返回 Promise 会走 `onError` 并跳过写入。
 - 公开入口不再导出 `reactive` / `Reactive` 类型、`isReactive`、`toRaw`、`flushTaskQueue`；它们保留为内部实现，`signal()` 继续自动代理普通对象/数组。
-- 所有运行时 API 与类型从单一入口 `westate` 导出：`defineStore`、`defineConfig`、`signal`、`computed`、`snapshot`、`bindData`、`persistStore`。
-- 不再公开 `batch` 与 `markRaw`，两者保留为内部实现；绑定合并由微任务完成，action 自动批处理。
+- 所有运行时 API 与类型从单一入口 `westate` 导出：`defineStore`、`defineConfig`、`signal`、`computed`、`effect`、`batch`、`untracked`、`action`、`snapshot`、`bindData`、`persistStore`。
+- 不再公开 `markRaw`，保留为内部实现；`batch` 重新公开为状态原语，绑定合并仍由微任务完成，action 自动批处理。
 - 不再公开 `getBinding`；`getBinding` 改为内部实现。
 - 移除手动刷新 API：绑定在 `onHide` 期间保持，`setData` 失败后下一次 flush 自动全量重发；绑定 handle 只保存在内部 WeakMap 中供生命周期释放。
 - `bindData()` 返回的 `DataBinding` 收窄为仅 `dispose()`；`keys`、`flush`、`disposed` 仅作为内部实现。
@@ -32,7 +34,7 @@
 - 数组 `includes` / `indexOf` / `lastIndexOf` 在代理未命中时会回查 raw 数组，`list.includes(rawObject)` 能正确返回结果。
 - `flush: 'sync'` 的 `$subscribe` 回调内部写 state 时，会在微任务中补发后续通知，不再丢失第二次变化。
 - 宿主全局对象不再强依赖 `globalThis`：按 `globalThis` → `global` → `self` → `window` 回退，兼容未暴露 `globalThis` 的旧微信基础库。
-- CJS 产物内联 `alien-signals`，避免微信「构建 npm」解析只有 `exports`、没有 `main` 的依赖时失败；ESM 仍保持 external 以共享信号运行时。
+- ESM 与 CJS 产物都内联 `alien-signals`，两条入口均自包含，避免微信「构建 npm」解析只有 `exports`、没有 `main` 的依赖时失败；`alien-signals` 同时从运行时依赖移至 devDependencies。
 - `setData` 失败后，即使之后变化的是其他键，之前失败的键也会在下一次 flush 触发完整重发；保留失败值直到成功。
 - 拒绝 `setData`、`selectComponent`、`createSelectorQuery`、`triggerEvent`、`animate` 等小程序运行时方法名作为 action，避免覆盖实例 API。
 - `snapshot()` 现在拒绝 `Map` / `Set` / 类实例，错误信息包含字段路径与类型；不再把不可通过 `setData` 传输的引用当成普通值。
@@ -60,13 +62,13 @@
 - `persistStore({ paths })` 在路径根键或中间段无法写回时直接标记恢复失败并停止自动写入，避免用默认值覆盖可能仍可恢复的旧数据。
 - `persistStore().clear()` 会复校验 `paths`，配置仍然无效时保持关闭写入，避免恢复后每次状态变化重复报错。
 - `persistStore({ paths })` 的路径恢复在 `batch()` 中执行，同步订阅者不会再观察到只恢复了一部分的中间状态。
-- ESM gzip 体积预算从 14 KiB 调整为 15 KiB：共享 alien-signals 运行时与 `-0` 支持带来约 0.7 KiB 增量，`pnpm size` 继续作为 CI 关卡。
+- ESM gzip 体积预算从 15 KiB 调整为 18 KiB：ESM 也内联 alien-signals 运行时后增加约 2.3 KiB，`pnpm size` 继续作为 CI 关卡。
 
 ### 文档
 
 - `bindData()` 补充组件 `properties` 场景测试与用法说明，并注明属性本身不是响应式来源。
 - 修正 `bindData` 旧签名、`binding.flush()` 和 `connectPage` / `connectComponent` 的过时示例，移除 `signal()` JSDoc 中对未导出 `markRaw()` 的引用。
-- `bindData()` 运行时只返回 `{ dispose() }`；`docs/internals.md` 不再随 npm 包发布，README 改为链接仓库。
+- `bindData()` 运行时只返回 `{ dispose() }`；文档不再拆分，`docs/api.md`、`docs/internals.md`、`docs/recipes.md` 全部合并进 `README.md`。
 
 ## 0.1.0
 

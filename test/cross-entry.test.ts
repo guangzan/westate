@@ -26,16 +26,16 @@ describe('cross-entry runtime', () => {
     expect(calls).toEqual(['queued'])
   })
 
-  it('shares one alien-signals runtime between module instances', async () => {
+  it('shares one reactive core between module instances', async () => {
     vi.resetModules()
     const sharedModule = await import('../src/shared')
     const first = await import('../src/reactivity')
-    const runtime = sharedModule.getShared().alienRuntime
+    const runtime = sharedModule.getShared().reactiveCore
     expect(runtime).toBeDefined()
 
     vi.resetModules()
     const second = await import('../src/reactivity')
-    expect(sharedModule.getShared().alienRuntime).toBe(runtime)
+    expect(sharedModule.getShared().reactiveCore).toBe(runtime)
 
     const count = first.signal(0)
     let runs = 0
@@ -48,19 +48,19 @@ describe('cross-entry runtime', () => {
     stop()
   })
 
-  it('lets only the first copy install the alien runtime', async () => {
-    const { getAlienRuntime, getShared } = await import('../src/shared')
+  it('lets only the first copy install the reactive core', async () => {
+    const { getReactiveCore, getShared } = await import('../src/shared')
     const shared = getShared()
-    const saved = shared.alienRuntime
+    const saved = shared.reactiveCore
     const first = {} as never
     const second = {} as never
 
     try {
-      shared.alienRuntime = undefined
-      expect(getAlienRuntime(first)).toBe(first)
-      expect(getAlienRuntime(second)).toBe(first)
+      shared.reactiveCore = undefined
+      expect(getReactiveCore(first)).toBe(first)
+      expect(getReactiveCore(second)).toBe(first)
     } finally {
-      shared.alienRuntime = saved
+      shared.reactiveCore = saved
     }
   })
 
@@ -110,7 +110,7 @@ describe('cross-entry runtime', () => {
 
     const count = signal(0)
     const instance = createInstance({ count: 0 })
-    const binding = first.bindData(instance, { count: () => count() })
+    const binding = first.bindData(instance, { count: () => count.value })
 
     const live = second.getBinding(instance)
     expect(live?.keys).toEqual(['count'])

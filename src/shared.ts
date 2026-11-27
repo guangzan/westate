@@ -5,8 +5,8 @@
  * of this module (for example two bundled versions of the package in one app)
  * observe the same reactive node maps, scheduler queue and dev-mode flag.
  */
+import type { ReactiveCore, RawSignal } from './core'
 import type { StoreMeta } from './meta'
-import type { Signal } from './reactivity'
 
 /** Narrow, internal view of a live page/component binding. */
 export interface BindingRecord {
@@ -16,35 +16,21 @@ export interface BindingRecord {
   dispose(): void
 }
 
-/**
- * The subset of the alien-signals runtime that must be shared between
- * duplicate copies of westate. Signal and effect functions carry the runtime's
- * module-local dependency graph, so sharing only the node maps is not enough.
- */
-export interface AlienRuntime {
-  signal(...args: unknown[]): unknown
-  computed(getter: (...args: unknown[]) => unknown): () => unknown
-  effect(fn: () => unknown): () => void
-  startBatch(): void
-  endBatch(): void
-  setActiveSub(sub: unknown): unknown
-}
-
 export interface ReactiveNode {
   raw: Record<PropertyKey, unknown> | unknown[]
   proxy: object
   isArray: boolean
   version: number
-  versionSignal: Signal<number>
+  versionSignal: RawSignal<number>
   keyVersion: number
-  keySignal: Signal<number>
+  keySignal: RawSignal<number>
   /** Per-property signals for plain objects. Arrays rely on `versionSignal`. */
-  values: Map<PropertyKey, Signal<unknown>> | undefined
+  values: Map<PropertyKey, RawSignal<unknown>> | undefined
   /** Lazily-created computed values for accessor properties. */
   accessorValues: Map<PropertyKey, () => unknown> | undefined
   /** Invalidates accessor computeds when an accessor is redefined or removed. */
   accessorVersion: number
-  accessorVersionSignal: Signal<number> | undefined
+  accessorVersionSignal: RawSignal<number> | undefined
   /** Accessor properties are invoked with the proxy as `this`. */
   accessors: Set<PropertyKey> | undefined
   /** Cached instrumented array mutators, so method identity stays stable. */
@@ -62,8 +48,12 @@ export interface SharedState {
   taskQueue: Array<() => void>
   taskScheduled: boolean
   devMode: boolean
-  /** Shared alien-signals runtime; whichever copy loads first provides it. */
-  alienRuntime?: AlienRuntime
+  /**
+   * Reactive runtime shared between duplicate copies of westate. Signal and
+   * effect functions carry the backend's module-local dependency graph, so
+   * sharing only the node maps is not enough.
+   */
+  reactiveCore?: ReactiveCore
   /** Monotonic counter bumped on every observed state write. */
   mutationEpoch: number
 }
@@ -133,12 +123,12 @@ export function getShared(): SharedState {
 }
 
 /**
- * Returns the one alien-signals runtime shared by every westate copy on this
- * host. `fallback` is only installed by the first copy to initialise.
+ * Returns the one reactive runtime shared by every westate copy on this host.
+ * `fallback` is only installed by the first copy to initialise.
  */
-export function getAlienRuntime(fallback: AlienRuntime): AlienRuntime {
+export function getReactiveCore(fallback: ReactiveCore): ReactiveCore {
   const shared = getShared()
-  return (shared.alienRuntime ??= fallback)
+  return (shared.reactiveCore ??= fallback)
 }
 
 /** Marks observable state as changed. Cheap enough for every write path. */

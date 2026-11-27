@@ -1,40 +1,21 @@
-import {
-  computed as alienComputed,
-  effect as alienEffect,
-  endBatch as alienEndBatch,
-  setActiveSub as alienSetActiveSub,
-  signal as alienSignal,
-  startBatch as alienStartBatch,
-} from 'alien-signals'
-import { getAlienRuntime, type AlienRuntime } from './shared'
+import { alienCore } from './alien-core'
+import type { EffectStop, RawComputed, RawSignal } from './core'
+import { getReactiveCore } from './shared'
 
-/** A writable alien-signals signal. */
-export interface Signal<T> {
-  (): T
-  (value: T): void
-}
+export type { EffectStop, RawComputed, RawSignal } from './core'
 
-/** A readonly alien-signals computed value. */
-export type Computed<T> = () => T
+/**
+ * Internal, function-style wrappers over the active `ReactiveCore`.
+ *
+ * The public API (`src/signals.ts`) exposes object-shaped signals with a
+ * `.value` property, matching Preact Signals. The proxy graph and the binding
+ * layer read and write raw signals on hot paths, so they keep the cheaper
+ * callable form.
+ */
 
-/** Stops an effect or an effect scope. */
-export type EffectStop = () => void
+const core = getReactiveCore(alienCore)
 
-const runtime = getAlienRuntime({
-  signal: alienSignal as AlienRuntime['signal'],
-  computed: alienComputed as AlienRuntime['computed'],
-  effect: alienEffect as AlienRuntime['effect'],
-  startBatch: alienStartBatch,
-  endBatch: alienEndBatch,
-  setActiveSub: alienSetActiveSub as AlienRuntime['setActiveSub'],
-})
-
-const rawSignal = runtime.signal as (value: unknown) => (...args: unknown[]) => unknown
-const rawComputed = runtime.computed as (
-  getter: (previousValue?: unknown) => unknown,
-) => () => unknown
-
-// alien-signals compares signal values with `!==`, which treats +0 and -0 as
+// The core compares signal values with `!==`, which treats +0 and -0 as
 // equal. A singleton box keeps the two values distinct without allocating on
 // every write.
 const NEGATIVE_ZERO = Object.freeze({ negativeZero: true })
@@ -48,49 +29,63 @@ function decodeValue(value: unknown): unknown {
 }
 
 export const signal: {
-  <T>(): Signal<T | undefined>
-  <T>(initialValue: T): Signal<T>
+  <T>(): RawSignal<T | undefined>
+  <T>(initialValue: T): RawSignal<T>
 } = ((...args: unknown[]) => {
-  const raw = rawSignal(encodeValue(args[0]))
+  const raw = core.signal(encodeValue(args[0]))
   return ((...next: unknown[]) => {
     if (next.length === 0) return decodeValue(raw())
     raw(encodeValue(next[0]))
-  }) as Signal<unknown>
+  }) as RawSignal<unknown>
 }) as never
 
-export const computed: <T>(getter: (previousValue?: T) => T) => Computed<T> = ((
+export const computed: <T>(getter: (previousValue?: T) => T) => RawComputed<T> = ((
   getter: (previousValue?: unknown) => unknown,
 ) => {
-  const value = rawComputed((previousValue) =>
+  const value = core.computed<unknown>((previousValue) =>
     encodeValue(getter(decodeValue(previousValue))),
   )
-  return (() => decodeValue(value())) as Computed<unknown>
+  return (() => decodeValue(value())) as RawComputed<unknown>
 }) as never
 
-export const effect: (fn: () => void | EffectStop) => EffectStop =
-  runtime.effect as (fn: () => void | EffectStop) => EffectStop
+/** Runs `fn`, re-running it whenever a signal it read changes. */
+export const effect: (fn: () => void | EffectStop) => EffectStop = core.effect
 
 /**
  * Runs `fn` while batching signal writes. Effects are flushed once after the
  * outermost batch ends.
  */
 export function batch<T>(fn: () => T): T {
-  runtime.startBatch()
+  core.startBatch()
   try {
     return fn()
   } finally {
-    runtime.endBatch()
+    core.endBatch()
   }
 }
 
 /**
  * Runs `fn` without tracking any signal reads into the current effect.
  */
-export function untrack<T>(fn: () => T): T {
-  const previous = runtime.setActiveSub(undefined)
+export function untracked<T>(fn: () => T): T {
+  const previous = core.setActiveSub(undefined)
   try {
     return fn()
   } finally {
-    runtime.setActiveSub(previous)
+    core.setActiveSub(previous)
   }
+}
+
+/**
+ * Wraps `fn` so it runs batched and untracked: writes are committed once when
+ * the call returns, and reads do not subscribe the calling effect.
+ */
+export function action<F extends (...args: any[]) => any>(fn: F): F {
+  if (typeof fn !== 'function') {
+    throw new TypeError('[westate] action() expects a function.')
+  }
+  const wrapped = function (this: unknown, ...args: unknown[]): unknown {
+    return batch(() => untracked(() => fn.apply(this, args)))
+  }
+  return wrapped as F
 }

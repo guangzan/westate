@@ -1,16 +1,21 @@
 import {
+  action,
+  batch,
   bindData,
   computed,
   defineConfig,
   defineStore,
+  effect,
   persistStore,
   signal,
   snapshot,
+  untracked,
   type Computed,
   type DataBinding,
   type DefineConfigOptions,
   type MaybePromise,
   type PersistHandle,
+  type ReadonlySignal,
   type PersistStorage,
   type SetDataInstance,
   type Signal,
@@ -25,17 +30,17 @@ const counter = defineStore(() => {
   const count = signal(0)
   const user = signal({ name: 'Ada' })
   const items = signal<string[]>([])
-  const double = computed(() => count() * 2)
-  const label = computed(() => `${user().name}: ${double()}`)
+  const double = computed(() => count.value * 2)
+  const label = computed(() => `${user.value.name}: ${double.value}`)
   function increment(step = 1) {
-    count(count() + step)
-    items().push(`step-${step}`)
+    count.value = count.value + step
+    items.value.push(`step-${step}`)
   }
   function rename(name: string) {
-    user().name = name
+    user.value.name = name
   }
   function read(): number {
-    return count()
+    return count.value
   }
   return {
     count,
@@ -74,9 +79,9 @@ const interfaceSetup = (): InterfaceSetup => {
   const count = signal(0)
   return {
     count,
-    double: computed(() => count() * 2),
+    double: computed(() => count.value * 2),
     increment() {
-      count(count() + 1)
+      count.value = count.value + 1
     },
   }
 }
@@ -169,12 +174,35 @@ Page({
 })
 
 const local = signal({ value: 0 })
-local().value++
-const plain = snapshot(local())
+local.value.value++
+const plain = snapshot(local.value)
 void plain.value
 
 const state = signal<{ nested: { value: number } }>({ nested: { value: 1 } })
-state().nested.value = 2
+state.value.nested.value = 2
+
+const readonlyDouble: ReadonlySignal<number> = computed(() => counter.count * 2)
+const peeked: number = readonlyDouble.peek()
+void peeked
+// @ts-expect-error readonly signals have no setter
+readonlyDouble.value = 3
+
+const stopEffect = effect(() => {
+  const value: number = counter.count
+  void value
+})
+stopEffect()
+
+const batched: number = batch(() => counter.count + 1)
+void batched
+const untrackedValue: number = untracked(() => counter.count)
+void untrackedValue
+
+const doubleCount = action((step: number) => {
+  counter.count += step
+})
+const actionResult: void = doubleCount(2)
+void actionResult
 
 const instance: SetDataInstance = {
   data: {},
@@ -192,8 +220,6 @@ manualBinding.flush()
 
 // @ts-expect-error getBinding is internal
 void main.getBinding
-// @ts-expect-error batch is internal
-void main.batch
 // @ts-expect-error markRaw is internal
 void main.markRaw
 // @ts-expect-error manual refresh is not part of the public API

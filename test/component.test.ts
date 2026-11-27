@@ -11,10 +11,10 @@ function createStore() {
     const user = signal({ name: 'Ada' })
     const count = signal(0)
     function rename(name: string) {
-      user().name = name
+      user.value.name = name
     }
     function increment() {
-      count(count() + 1)
+      count.value = count.value + 1
     }
     return { user, count, rename, increment }
   })
@@ -154,7 +154,7 @@ describe('connectComponent', () => {
     const reserved = defineStore(() => {
       const value = signal(1)
       function attached() {
-        value(value() + 1)
+        value.value = value.value + 1
       }
       return { value, attached }
     })

@@ -3,7 +3,7 @@ import { deepEqual, isPlainObject } from './equal'
 import { isDevMode, reportError, warn } from './env'
 import { setStoreMeta } from './meta'
 import { getByPath } from './path'
-import { batch, effect, untrack, type EffectStop } from './reactivity'
+import { action, effect, untracked, type EffectStop } from './reactivity'
 import {
   lockReactiveKeys,
   reactive,
@@ -132,9 +132,9 @@ function assertKey(key: string): void {
  * ```ts
  * export const counter = defineStore(() => {
  *   const count = signal(0)
- *   const double = computed(() => count() * 2)
+ *   const double = computed(() => count.value * 2)
  *   function increment(step = 1) {
- *     count(count() + step)
+ *     count.value += step
  *   }
  *   return { count, double, increment }
  * })
@@ -195,12 +195,12 @@ export function defineStore<T extends object>(
       enumerable: true,
       configurable: true,
       get() {
-        const value = stateSignal()
+        const value = stateSignal.value
         trackReactiveValue(value)
         return value
       },
       set(value: unknown) {
-        stateSignal(value)
+        stateSignal.value = value
       },
     })
   }
@@ -256,7 +256,7 @@ export function defineStore<T extends object>(
       const oldValue = previous
       previous = latest
       const epoch = getMutationEpoch()
-      untrack(() => {
+      untracked(() => {
         try {
           callback(latest, oldValue)
         } catch (error) {
@@ -287,7 +287,7 @@ export function defineStore<T extends object>(
         recheckRuns++
         let next: unknown
         try {
-          next = untrack(() => snapshot(select()))
+          next = untracked(() => snapshot(select()))
         } catch (error) {
           handleError(error)
           return
@@ -309,7 +309,7 @@ export function defineStore<T extends object>(
           latest = next
           if (subscribeOptions.immediate) {
             const epoch = getMutationEpoch()
-            untrack(() => {
+            untracked(() => {
               try {
                 callback(next, undefined)
               } catch (error) {
@@ -363,25 +363,26 @@ export function defineStore<T extends object>(
 
       const getter = getters.get(key)
       if (getter !== undefined) {
-        const value = getter()
+        const value = getter.value
         trackReactiveValue(value)
         return value
       }
 
       const actionDefinition = actions.get(key)
       if (actionDefinition !== undefined) {
-        let action = actionCache.get(key)
-        if (action === undefined) {
-          action = (...args: unknown[]) =>
-            batch(() => actionDefinition.apply(undefined, args))
-          actionCache.set(key, action)
+        let storeAction = actionCache.get(key)
+        if (storeAction === undefined) {
+          storeAction = action((...args: unknown[]) =>
+            actionDefinition.apply(undefined, args),
+          )
+          actionCache.set(key, storeAction)
         }
-        return action
+        return storeAction
       }
 
       const stateSignal = stateSignals.get(key)
       if (stateSignal !== undefined) {
-        const value = stateSignal()
+        const value = stateSignal.value
         trackReactiveValue(value)
         return value
       }
@@ -417,7 +418,7 @@ export function defineStore<T extends object>(
         }
         return true
       }
-      stateSignal(value)
+      stateSignal.value = value
       return true
     },
 

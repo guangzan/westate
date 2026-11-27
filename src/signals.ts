@@ -1,8 +1,11 @@
 import { isPlainObject } from './equal'
 import {
-  computed as alienComputed,
-  signal as alienSignal,
-  untrack,
+  computed as rawComputed,
+  effect,
+  signal as rawSignal,
+  untracked,
+  type RawComputed,
+  type RawSignal,
 } from './reactivity'
 import { reactive } from './reactive'
 import { bumpMutationEpoch } from './shared'
@@ -12,15 +15,38 @@ export const SIGNAL_BRAND = Symbol.for('westate.signal')
 /** Brand attached to `computed()` results. */
 export const COMPUTED_BRAND = Symbol.for('westate.computed')
 
-/** A writable state signal. Values are deeply reactive for plain objects. */
-export interface Signal<T> {
-  (): T
-  (value: T): void
+/**
+ * A readonly derived value. Mirrors Preact Signals' `ReadonlySignal`:
+ * the current value is read through `.value`, without a subscription.
+ */
+export interface ReadonlySignal<T> {
+  readonly value: T
+  /** Reads the current value without creating a dependency. */
+  peek(): T
+  /** Runs `fn` with the current value and on every change; returns a stop. */
+  subscribe(fn: (value: T) => void): () => void
+  valueOf(): T
+  toString(): string
+  toJSON(): T
+  readonly brand: string
+}
+
+/**
+ * A writable state signal. Mirrors Preact Signals' `Signal`: assign
+ * `.value` to write, read `.value` to subscribe the current effect.
+ *
+ * Plain objects and arrays are wrapped in a deep reactive proxy on creation
+ * and on every write.
+ */
+export interface Signal<T> extends ReadonlySignal<T> {
+  value: T
   readonly [SIGNAL_BRAND]: true
 }
 
-/** A readonly derived value. */
-export type Computed<T> = (() => T) & { readonly [COMPUTED_BRAND]: true }
+/** A readonly derived signal produced by `computed()`. */
+export interface Computed<T> extends ReadonlySignal<T> {
+  readonly [COMPUTED_BRAND]: true
+}
 
 function toStateValue(value: unknown): unknown {
   if (
@@ -33,53 +59,135 @@ function toStateValue(value: unknown): unknown {
   return value
 }
 
+/** Subscribes `fn` to `read`'s value; returns a stop function. */
+function subscribeTo<T>(read: () => T, fn: (value: T) => void): () => void {
+  if (typeof fn !== 'function') {
+    throw new TypeError('[westate] signal.subscribe() expects a function.')
+  }
+  return effect(() => {
+    const value = read()
+    untracked(() => fn(value))
+  })
+}
+
+class WritableSignal<T> implements Signal<T> {
+  readonly brand = 'Signal'
+  readonly [SIGNAL_BRAND] = true as const
+
+  constructor(private readonly raw: RawSignal<unknown>) {}
+
+  get value(): T {
+    return this.raw() as T
+  }
+
+  set value(next: T) {
+    const wrapped = toStateValue(next) as unknown
+    if (Object.is(untracked(() => this.raw()), wrapped)) return
+    this.raw(wrapped)
+    bumpMutationEpoch()
+  }
+
+  peek(): T {
+    return untracked(() => this.raw()) as T
+  }
+
+  subscribe(fn: (value: T) => void): () => void {
+    return subscribeTo<T>(() => this.value, fn)
+  }
+
+  valueOf(): T {
+    return this.value
+  }
+
+  toString(): string {
+    return String(this.value)
+  }
+
+  toJSON(): T {
+    return this.value
+  }
+}
+
+class DerivedSignal<T> implements Computed<T> {
+  readonly brand = 'Computed'
+  readonly [COMPUTED_BRAND] = true as const
+
+  constructor(private readonly raw: RawComputed<unknown>) {}
+
+  get value(): T {
+    return this.raw() as T
+  }
+
+  peek(): T {
+    return untracked(() => this.raw()) as T
+  }
+
+  subscribe(fn: (value: T) => void): () => void {
+    return subscribeTo<T>(() => this.value, fn)
+  }
+
+  valueOf(): T {
+    return this.value
+  }
+
+  toString(): string {
+    return String(this.value)
+  }
+
+  toJSON(): T {
+    return this.value
+  }
+}
+
 /**
- * Creates a state signal. Plain objects and arrays are wrapped with
- * `reactive()` on creation and on every write; other objects (`Date`, `Map`,
- * `Set`, class instances) are stored as-is.
+ * Creates a writable signal.
+ *
+ * ```ts
+ * const count = signal(0)
+ * count.value // 0
+ * count.value = 1
+ * count.peek() // 1, without subscribing
+ * ```
  */
 export function signal<T>(): Signal<T | undefined>
 export function signal<T>(initialValue: T): Signal<T>
 export function signal<T>(...args: [] | [T]): Signal<T | undefined> {
-  const initial =
-    args.length === 0 ? undefined : toStateValue(args[0])
-  const raw = alienSignal(initial)
-  const wrapped = ((...next: unknown[]) => {
-    if (next.length === 0) return raw()
-    const value = toStateValue(next[0])
-    if (Object.is(untrack(raw), value)) return
-    raw(value)
-    bumpMutationEpoch()
-  }) as Signal<T | undefined>
-  Object.defineProperty(wrapped, SIGNAL_BRAND, { value: true })
-  return wrapped
+  const initial = args.length === 0 ? undefined : toStateValue(args[0])
+  return new WritableSignal<T | undefined>(rawSignal(initial))
 }
 
 /**
- * Creates a readonly derived value. The result is branded so `defineStore()`
- * can distinguish getters from zero-argument actions.
+ * Creates a readonly derived signal. It is lazy and cached: reading `.value`
+ * recomputes only when a dependency changed.
+ *
+ * ```ts
+ * const double = computed(() => count.value * 2)
+ * double.value // readonly
+ * ```
  */
 export function computed<T>(
   getter: (previousValue?: T) => T,
 ): Computed<T> {
-  const value = alienComputed(getter)
-  const wrapped = (() => value()) as Computed<T>
-  Object.defineProperty(wrapped, COMPUTED_BRAND, { value: true })
-  return wrapped
+  if (typeof getter !== 'function') {
+    throw new TypeError('[westate] computed() expects a getter function.')
+  }
+  return new DerivedSignal<T>(rawComputed(getter))
 }
 
 /** @internal */
 export function isSignalValue(value: unknown): value is Signal<unknown> {
   return (
-    typeof value === 'function' &&
-    (value as unknown as Record<PropertyKey, unknown>)[SIGNAL_BRAND] === true
+    value !== null &&
+    typeof value === 'object' &&
+    (value as Record<PropertyKey, unknown>)[SIGNAL_BRAND] === true
   )
 }
 
 /** @internal */
 export function isComputedValue(value: unknown): value is Computed<unknown> {
   return (
-    typeof value === 'function' &&
-    (value as unknown as Record<PropertyKey, unknown>)[COMPUTED_BRAND] === true
+    value !== null &&
+    typeof value === 'object' &&
+    (value as Record<PropertyKey, unknown>)[COMPUTED_BRAND] === true
   )
 }

@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-// The shared alien-signals runtime and `-0` encoding add a few hundred gzip
-// bytes; keep a small but realistic ceiling so regressions still fail CI.
-const files = [{ name: 'dist/index.mjs', limit: 15 * 1024 }]
+// Both entries inline the alien-signals runtime and `-0` encoding; keep a
+// small but realistic ceiling so regressions still fail CI.
+const files = [{ name: 'dist/index.mjs', limit: 18 * 1024 }]
 
 let failed = false
 
@@ -23,12 +23,16 @@ for (const file of files) {
   )
 }
 
-const cjs = await readFile(path.join(root, 'dist/index.cjs'), 'utf8')
-if (/require\(['"]alien-signals['"]\)/.test(cjs)) {
-  failed = true
-  console.error(
-    'dist/index.cjs still requires alien-signals; CJS must be self-contained for WeChat npm builds.',
-  )
+const IMPORT_RE = /(?:from\s*['"]alien-signals['"]|require\(['"]alien-signals['"]\))/
+
+for (const name of ['dist/index.mjs', 'dist/index.cjs']) {
+  const source = await readFile(path.join(root, name), 'utf8')
+  if (IMPORT_RE.test(source)) {
+    failed = true
+    console.error(
+      `${name} still imports alien-signals; both entries must be self-contained.`,
+    )
+  }
 }
 
 if (failed) process.exit(1)

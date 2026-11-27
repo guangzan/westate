@@ -9,7 +9,15 @@ export {
   type SubscribeOptions,
 } from './store'
 
-export { computed, signal, type Computed, type Signal } from './signals'
+export {
+  computed,
+  signal,
+  type Computed,
+  type ReadonlySignal,
+  type Signal,
+} from './signals'
+
+export { action, batch, effect, untracked, type EffectStop } from './reactivity'
 
 export { snapshot } from './reactive'
 

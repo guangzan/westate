@@ -1,6 +1,6 @@
 import { isPlainObject } from './equal'
 import { isDevMode, warn } from './env'
-import { batch, computed, signal, type Signal } from './reactivity'
+import { batch, computed, signal, type RawSignal } from './reactivity'
 import { bumpMutationEpoch, getShared, type ReactiveNode } from './shared'
 
 export type Reactive<T> = T
@@ -72,7 +72,7 @@ function trackAccessorVersion(node: ReactiveNode): void {
 function getValueSignal(
   node: ReactiveNode,
   key: PropertyKey,
-): Signal<unknown> {
+): RawSignal<unknown> {
   const values = node.values!
   let existing = values.get(key)
   if (existing === undefined) {

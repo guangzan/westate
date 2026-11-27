@@ -46,10 +46,10 @@ function createStore() {
     const user = signal({ name: 'Ada' })
     const secret = signal('hidden')
     function increment() {
-      count(count() + 1)
+      count.value = count.value + 1
     }
     function rename(name: string) {
-      user().name = name
+      user.value.name = name
     }
     return { count, user, secret, increment, rename }
   })
@@ -717,7 +717,7 @@ describe('persistStore', () => {
         count: 1,
       })
       function touch() {
-        special().count = (special().count as number) + 1
+        special.value.count = (special.value.count as number) + 1
       }
       return { special, touch }
     })

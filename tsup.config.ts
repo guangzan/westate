@@ -11,8 +11,10 @@ export default defineConfig([
     treeshake: true,
     target: 'es2018',
     platform: 'neutral',
-    // Node/ESM consumers can share one alien-signals runtime.
-    external: ['alien-signals'],
+    // Both entries are self-contained. WeChat's npm build does not
+    // consistently resolve the dependency's `exports`-only package, and
+    // inlining keeps ESM and CJS behaviorally identical.
+    noExternal: ['alien-signals'],
     outExtension: () => ({ js: '.mjs' }),
   },
   {
@@ -25,8 +27,8 @@ export default defineConfig([
     treeshake: true,
     target: 'es2018',
     platform: 'neutral',
-    // WeChat's npm build does not consistently resolve the dependency's
-    // `exports`-only package, so the CJS entry is self-contained.
+    // Keep the CJS entry self-contained even if the ESM settings change:
+    // WeChat's npm build may not resolve an `exports`-only dependency.
     noExternal: ['alien-signals'],
     outExtension: () => ({ js: '.cjs' }),
   },

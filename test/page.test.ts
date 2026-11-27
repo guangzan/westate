@@ -9,12 +9,12 @@ function createStore() {
   return defineStore(() => {
     const count = signal(0)
     const user = signal({ name: 'Ada' })
-    const double = computed(() => count() * 2)
+    const double = computed(() => count.value * 2)
     function increment(step = 1) {
-      count(count() + step)
+      count.value = count.value + step
     }
     function rename(name: string) {
-      user().name = name
+      user.value.name = name
     }
     return { count, user, double, increment, rename }
   })
@@ -139,7 +139,7 @@ describe('connectPage', () => {
     const reserved = defineStore(() => {
       const value = signal(1)
       function onLoad() {
-        value(value() + 1)
+        value.value = value.value + 1
       }
       return { value, onLoad }
     })
@@ -148,7 +148,7 @@ describe('connectPage', () => {
     const runtime = defineStore(() => {
       const value = signal(1)
       function setData() {
-        value(value() + 1)
+        value.value = value.value + 1
       }
       return { value, setData }
     })

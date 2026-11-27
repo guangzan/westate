@@ -165,10 +165,6 @@ settings:
 importers:
 
   .:
-    dependencies:
-      alien-signals:
-        specifier: ^3.2.1
-        version: 3.2.1
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
@@ -176,6 +172,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^3.0.0
         version: 3.2.7(supports-color@7.2.0)(vitest@3.2.7(@types/node@22.20.5)(supports-color@7.2.0))
+      alien-signals:
+        specifier: ^3.2.1
+        version: 3.2.1
       tsup:
         specifier: ^8.3.5
         version: 8.5.1(postcss@8.5.33)(supports-color@7.2.0)(typescript@5.9.3)

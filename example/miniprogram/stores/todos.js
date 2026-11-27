@@ -11,46 +11,46 @@ const todoStore = defineStore(() => {
   ])
 
   const visible = computed(() => {
-    if (filter() === 'active') {
-      return todos().filter((todo) => !todo.done)
+    if (filter.value === 'active') {
+      return todos.value.filter((todo) => !todo.done)
     }
-    if (filter() === 'done') {
-      return todos().filter((todo) => todo.done)
+    if (filter.value === 'done') {
+      return todos.value.filter((todo) => todo.done)
     }
-    return todos()
+    return todos.value
   })
   const remaining = computed(
-    () => todos().filter((todo) => !todo.done).length,
+    () => todos.value.filter((todo) => !todo.done).length,
   )
   const completed = computed(
-    () => todos().filter((todo) => todo.done).length,
+    () => todos.value.filter((todo) => todo.done).length,
   )
   const summary = computed(
     () =>
-      `${todos().filter((todo) => !todo.done).length} 项待办 / 共 ${todos().length} 项`,
+      `${todos.value.filter((todo) => !todo.done).length} 项待办 / 共 ${todos.value.length} 项`,
   )
 
   function add(title) {
     const text = String(title || '').trim()
     if (!text) return
-    todos().push({ id: String(nextId++), title: text, done: false })
+    todos.value.push({ id: String(nextId++), title: text, done: false })
   }
 
   function toggle(id) {
-    const todo = todos().find((item) => item.id === id)
+    const todo = todos.value.find((item) => item.id === id)
     if (todo) todo.done = !todo.done
   }
 
   function remove(id) {
-    todos(todos().filter((item) => item.id !== id))
+    todos.value = todos.value.filter((item) => item.id !== id)
   }
 
   function setFilter(value) {
-    filter(value)
+    filter.value = value
   }
 
   function clearCompleted() {
-    todos(todos().filter((item) => !item.done))
+    todos.value = todos.value.filter((item) => !item.done)
   }
 
   return {
