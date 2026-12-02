@@ -18,9 +18,10 @@
 - `bindData()` 返回的 `DataBinding` 收窄为仅 `dispose()`；`keys`、`flush`、`disposed` 仅作为内部实现。
 - 移除 `Symbol.for('westate.raw')` / `Symbol.for('westate.isReactive')` 代理逃生口；`toRaw()` / `isReactive()` 继续以内部 WeakMap 实现。
 - 移除页面/组件的 `binding` 字段、公开 `BindOptions` 和 `bindData()` 的 options 参数；绑定错误统一 `reportError`，`scheduler` 一并移除，绑定始终在微任务中合并写入。
-- `$subscribe().selector`、`persistStore().selector` 和 `persistStore().apply` 现在只接收 state，不再暴露 action / getter。
+- 移除 store 表面 `$subscribe(callback, options?)` 以及 `StoreSubscriber` / `SubscribeOptions` 类型。需要监听状态时用公开的 `effect()` 读取 `$state` 或具体字段；仅为它服务的 `mutationEpoch` 与同步重入补发逻辑一并移除，状态写入不再维护共享计数器。
+- `persistStore().selector` 和 `persistStore().apply` 现在只接收 state，不再暴露 action / getter。
 - `defineStore` 改为 `defineStore(setup)`，不再接收 `id`；store 表面移除 `$id`。
-- 移除 `$patch`、`$dispose`、`$disposed`。批量写入放在 action 内，清理订阅用 `$subscribe()` 返回的 stop。
+- 移除 `$patch`、`$dispose`、`$disposed`。批量写入放在 action 内，监听变化用 `effect()`。
 - `persistStore()` 不再依赖 `$patch`；恢复时只写回当前 state 键。
 
 ### 修复
@@ -32,7 +33,6 @@
 - `persistStore()` 在入口拒绝非数组、非字符串或空字符串的 `paths`，避免字符串被逐字符当成路径。
 - 冻结的普通对象/数组现在按 raw 值读取，不再触发 Proxy 不变量 `TypeError`；`snapshot()`、`bindData` 与 `persistStore` 对冻结常量也能正常工作。
 - 数组 `includes` / `indexOf` / `lastIndexOf` 在代理未命中时会回查 raw 数组，`list.includes(rawObject)` 能正确返回结果。
-- `flush: 'sync'` 的 `$subscribe` 回调内部写 state 时，会在微任务中补发后续通知，不再丢失第二次变化。
 - 宿主全局对象不再强依赖 `globalThis`：按 `globalThis` → `global` → `self` → `window` 回退，兼容未暴露 `globalThis` 的旧微信基础库。
 - ESM 与 CJS 产物都内联 `alien-signals`，两条入口均自包含，避免微信「构建 npm」解析只有 `exports`、没有 `main` 的依赖时失败；`alien-signals` 同时从运行时依赖移至 devDependencies。
 - `setData` 失败后，即使之后变化的是其他键，之前失败的键也会在下一次 flush 触发完整重发；保留失败值直到成功。
@@ -57,11 +57,10 @@
 - `setData()` 返回 rejected Promise 时按同步失败处理：标记未知基线并在下一次 flush 全量重发，不再静默丢失页面数据；多个在途请求乱序失败时保留最新一次尝试的值。
 - `setData()` 在绑定 `dispose()` 后不再处理迟到的 rejection；返回实例自身时不会被误判为 thenable。
 - 绑定 diff 不再重复下发时间相同的 `Date` 兄弟字段，同时保留 `Invalid Date` 的既有替换行为。
-- `$subscribe().onError` 自身抛错不会再穿透状态写入，错误统一走 `reportError`。
 - store 的属性描述符只对真实成员生效：未知键的 `hasOwnProperty` 为 false，state 描述符提供实时 getter/setter。
 - `persistStore({ paths })` 在路径根键或中间段无法写回时直接标记恢复失败并停止自动写入，避免用默认值覆盖可能仍可恢复的旧数据。
 - `persistStore().clear()` 会复校验 `paths`，配置仍然无效时保持关闭写入，避免恢复后每次状态变化重复报错。
-- `persistStore({ paths })` 的路径恢复在 `batch()` 中执行，同步订阅者不会再观察到只恢复了一部分的中间状态。
+- `persistStore({ paths })` 的路径恢复在 `batch()` 中执行，同步 effect 不会再观察到只恢复了一部分的中间状态。
 - ESM gzip 体积预算从 15 KiB 调整为 18 KiB：ESM 也内联 alien-signals 运行时后增加约 2.3 KiB，`pnpm size` 继续作为 CI 关卡。
 
 ### 文档

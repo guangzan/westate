@@ -404,11 +404,49 @@ async function restore<S extends object>(
       )
     }
     const state = getState(store)
+    const pending: Array<{ path: string; value: unknown }> = []
+    for (const path of options.paths!) {
+      if (Object.prototype.hasOwnProperty.call(saved, path)) {
+        assertPathRoot(state, path)
+        pending.push({ path, value: (saved as Record<string, unknown>)[path] })
+      }
+    }
+
+    // Restore is all-or-nothing: a path that cannot be written rolls back the
+    // paths already applied, so state stays at its previous value instead of
+    // keeping a half-restored mix when `handle.restored` is false.
+    interface PathWrite {
+      parent: Record<PropertyKey, unknown>
+      leaf: string | number
+      hadLeaf: boolean
+      previous: unknown
+    }
+    const writes: PathWrite[] = []
     batch(() => {
-      for (const path of options.paths!) {
-        if (Object.prototype.hasOwnProperty.call(saved, path)) {
-          assertPathRoot(state, path)
-          const value = (saved as Record<string, unknown>)[path]
+      try {
+        for (const { path, value } of pending) {
+          const segments = parsePath(path)
+          let parent: unknown = state
+          for (let i = 0; i < segments.length - 1; i++) {
+            if (parent === null || typeof parent !== 'object') {
+              parent = undefined
+              break
+            }
+            parent = (parent as Record<PropertyKey, unknown>)[segments[i]!]
+          }
+          if (parent === null || typeof parent !== 'object') {
+            throw new TypeError(
+              `[westate] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
+            )
+          }
+          const target = parent as Record<PropertyKey, unknown>
+          const leaf = segments[segments.length - 1]!
+          writes.push({
+            parent: target,
+            leaf,
+            hadLeaf: Object.prototype.hasOwnProperty.call(target, leaf),
+            previous: target[leaf],
+          })
           if (!setByPath(state, path, value, { create: false })) {
             throw new TypeError(
               `[westate] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
@@ -420,6 +458,13 @@ async function restore<S extends object>(
             )
           }
         }
+      } catch (error) {
+        for (let i = writes.length - 1; i >= 0; i--) {
+          const write = writes[i]!
+          if (write.hadLeaf) write.parent[write.leaf] = write.previous
+          else delete write.parent[write.leaf]
+        }
+        throw error
       }
     })
     return

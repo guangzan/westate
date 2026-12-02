@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isReactive, markRaw, reactive, snapshot, toRaw } from '../src/reactive'
-import { batch, computed, effect, untracked } from '../src/reactivity'
+import { batch, computed, effect, signal, untracked } from '../src/reactivity'
 
 describe('reactive', () => {
   it('tracks primitive properties independently', () => {
@@ -603,6 +603,34 @@ describe('reactive', () => {
     expect(state.list.indexOf(first, 1)).toBe(-1)
     expect(state.list.includes({ id: 1 })).toBe(false)
     expect(state.list.includes(state.list[0]!)).toBe(true)
+  })
+
+  it('contains a throwing effect without starving later effects', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const count = signal(0)
+    const seen: number[] = []
+    const stopBad = effect(() => {
+      if (count() === 1) throw new Error('boom')
+    })
+    const stopGood = effect(() => {
+      seen.push(count())
+    })
+
+    try {
+      expect(() => {
+        count(1)
+      }).not.toThrow()
+      expect(seen).toEqual([0, 1])
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+
+      count(2)
+      expect(seen).toEqual([0, 1, 2])
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      stopBad()
+      stopGood()
+      errorSpy.mockRestore()
+    }
   })
 
   it('keeps inherited array members unwrapped', () => {

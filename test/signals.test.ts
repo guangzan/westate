@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isReactive, markRaw, toRaw } from '../src/reactive'
 import { computed, isComputedValue, isSignalValue, signal } from '../src/signals'
 import { action, batch, effect, untracked } from '../src/reactivity'
@@ -25,6 +25,31 @@ describe('signal', () => {
     count.value = 2
     expect(runs).toEqual([0])
     stop()
+  })
+
+  it('isolates a throwing subscriber from other subscribers', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const count = signal(0)
+    const seen: number[] = []
+    const stopBad = count.subscribe(() => {
+      throw new Error('boom')
+    })
+    const stopGood = count.subscribe((value) => seen.push(value))
+
+    try {
+      expect(() => {
+        count.value = 1
+      }).not.toThrow()
+      expect(seen).toEqual([0, 1])
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('signal.subscribe subscriber'),
+        expect.any(Error),
+      )
+    } finally {
+      stopBad()
+      stopGood()
+      errorSpy.mockRestore()
+    }
   })
 
   it('subscribes to changes and stops on demand', () => {

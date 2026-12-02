@@ -1,5 +1,6 @@
 import { alienCore } from './alien-core'
 import type { EffectStop, RawComputed, RawSignal } from './core'
+import { reportError } from './env'
 import { getReactiveCore } from './shared'
 
 export type { EffectStop, RawComputed, RawSignal } from './core'
@@ -48,8 +49,27 @@ export const computed: <T>(getter: (previousValue?: T) => T) => RawComputed<T> =
   return (() => decodeValue(value())) as RawComputed<unknown>
 }) as never
 
-/** Runs `fn`, re-running it whenever a signal it read changes. */
-export const effect: (fn: () => void | EffectStop) => EffectStop = core.effect
+/**
+ * Runs `fn`, re-running it whenever a signal it read changes.
+ *
+ * An exception thrown by `fn` is reported and contained: letting it escape
+ * would abort the current flush, so every effect queued after it would miss
+ * this notification, and the write that triggered the flush would throw at
+ * the caller's assignment.
+ */
+export const effect: (fn: () => void | EffectStop) => EffectStop = (fn) => {
+  if (typeof fn !== 'function') {
+    throw new TypeError('[westate] effect() expects a function.')
+  }
+  return core.effect(() => {
+    try {
+      return fn()
+    } catch (error) {
+      reportError(error, 'effect')
+      return undefined
+    }
+  })
+}
 
 /**
  * Runs `fn` while batching signal writes. Effects are flushed once after the

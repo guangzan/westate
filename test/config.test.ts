@@ -122,18 +122,16 @@ describe('defineConfig', () => {
     expect(capturedPage).toBe(raw)
   })
 
-  it('passes removed mapState/mapActions fields through untouched', () => {
+  it('passes unknown fields through untouched', () => {
     const store = createStore()
     defineConfig()
 
     g.Page({
       store,
-      mapState: ['count'],
-      mapActions: [],
+      unknownOption: ['count'],
     })
 
-    expect(capturedPage.mapState).toEqual(['count'])
-    expect(capturedPage.mapActions).toEqual([])
+    expect(capturedPage.unknownOption).toEqual(['count'])
     expect(capturedPage.data).toEqual({
       count: 0,
       user: { name: 'Ada' },

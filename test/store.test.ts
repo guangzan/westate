@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setDevMode } from '../src/env'
 import { isReactive, reactive, snapshot, toRaw } from '../src/reactive'
 import { effect } from '../src/reactivity'
-import { flushTaskQueue } from '../src/scheduler'
 import { signal, computed } from '../src/signals'
 import { defineStore } from '../src/store'
 
@@ -111,9 +110,15 @@ describe('defineStore', () => {
       return { a, b, resetBoth }
     })
     const calls: Array<{ a: number; b: number }> = []
-    store.$subscribe((value) => calls.push({ a: value.a, b: value.b }))
+    const stop = effect(() => {
+      const a = store.a
+      const b = store.b
+      calls.push({ a, b })
+    })
+    calls.length = 0
     store.resetBoth()
     expect(calls).toEqual([{ a: 1, b: 2 }])
+    stop()
   })
 
   it('wraps replacement objects in reactive proxies', () => {
@@ -319,236 +324,6 @@ describe('defineStore', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 
-  it('subscribes to whole state', () => {
-    const store = createCounter()
-    const calls: Array<[number, number]> = []
-    const stop = store.$subscribe((value, previous) => {
-      calls.push([value.count, previous.count])
-    })
-
-    store.increment()
-    store.increment()
-
-    expect(calls).toEqual([
-      [1, 0],
-      [2, 1],
-    ])
-    stop()
-    store.increment()
-    expect(calls).toHaveLength(2)
-  })
-
-  it('subscribes to paths and selects values', () => {
-    const store = createCounter()
-    const paths: Array<Record<string, unknown>> = []
-    store.$subscribe((value) => paths.push(value), {
-      paths: ['count', 'user.name'],
-    })
-
-    store.increment()
-    expect(paths).toEqual([{ count: 1, 'user.name': 'Ada' }])
-
-    store.rename('Grace')
-    expect(paths.at(-1)).toEqual({ count: 1, 'user.name': 'Grace' })
-
-    const selected: number[] = []
-    store.$subscribe((value) => selected.push(value), {
-      selector: (state) => state.count,
-    })
-    store.increment()
-    expect(selected).toEqual([2])
-  })
-
-  it('passes state only to selectors', () => {
-    const store = createCounter()
-    let received: unknown
-    const stop = store.$subscribe(() => {}, {
-      selector: (state) => {
-        received = state
-        return state.count
-      },
-    })
-
-    expect(received).toEqual({ count: 0, user: { name: 'Ada' }, items: [] })
-    expect((received as { increment?: unknown }).increment).toBeUndefined()
-    stop()
-  })
-
-  it('supports immediate and post-flush subscriptions', () => {
-    const store = createCounter()
-    const seen: number[] = []
-    store.$subscribe((value) => seen.push(value.count), {
-      immediate: true,
-      flush: 'post',
-    })
-    expect(seen).toEqual([0])
-
-    store.increment()
-    store.increment()
-    expect(seen).toEqual([0])
-
-    flushTaskQueue()
-    expect(seen).toEqual([0, 2])
-  })
-
-  it('catches subscriber errors', () => {
-    const store = createCounter()
-    const onError = vi.fn()
-    store.$subscribe(
-      () => {
-        throw new Error('boom')
-      },
-      { onError },
-    )
-    store.increment()
-    expect(onError).toHaveBeenCalledTimes(1)
-  })
-
-  it('contains errors thrown by a subscriber onError handler', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const store = createCounter()
-    store.$subscribe(
-      () => {
-        throw new Error('boom')
-      },
-      {
-        onError: () => {
-          throw new Error('handler failed')
-        },
-      },
-    )
-
-    expect(() => store.increment()).not.toThrow()
-    expect(errorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('$subscribe onError'),
-      expect.any(Error),
-    )
-    errorSpy.mockRestore()
-  })
-
-  it('reports selector errors and recovers', () => {
-    const store = createCounter()
-    const onError = vi.fn()
-    const seen: number[] = []
-    let broken = true
-
-    const stop = store.$subscribe((value) => seen.push(value), {
-      selector: (state) => {
-        const count = state.count
-        if (broken) throw new Error('selector failed')
-        return count
-      },
-      onError,
-    })
-
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(seen).toEqual([])
-
-    broken = false
-    store.increment()
-    expect(seen).toEqual([1])
-    stop()
-  })
-
-  it('reports invalid paths', () => {
-    const store = createCounter()
-    const onError = vi.fn()
-    const callback = vi.fn()
-
-    const stop = store.$subscribe(callback, {
-      paths: ['user.__proto__'],
-      onError,
-    })
-
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(callback).not.toHaveBeenCalled()
-    stop()
-  })
-
-  it('reports immediate callback errors and keeps notifying', () => {
-    const store = createCounter()
-    const onError = vi.fn()
-    const seen: number[] = []
-    let calls = 0
-
-    const stop = store.$subscribe(
-      (value) => {
-        calls++
-        if (calls === 1) throw new Error('immediate failed')
-        seen.push(value.count)
-      },
-      { immediate: true, onError },
-    )
-
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(seen).toEqual([])
-
-    store.increment()
-    expect(seen).toEqual([1])
-    stop()
-  })
-
-  it('allows subscribers to write state', () => {
-    const store = createCounter()
-    const seen: number[] = []
-
-    const stop = store.$subscribe(
-      (value) => {
-        seen.push(value.count)
-        if (value.count === 1) store.increment()
-      },
-      { flush: 'post' },
-    )
-
-    store.increment()
-    flushTaskQueue()
-    expect(seen).toEqual([1])
-
-    flushTaskQueue()
-    expect(seen).toEqual([1, 2])
-    expect(store.count).toBe(2)
-    stop()
-  })
-
-  it('delivers follow-up sync notifications for subscriber writes', () => {
-    const store = createCounter()
-    const seen: Array<[number, number]> = []
-
-    const stop = store.$subscribe((value, previous) => {
-      seen.push([value.count, previous.count])
-      if (value.count === 1) store.increment()
-    })
-
-    store.increment()
-    expect(seen).toEqual([[1, 0]])
-
-    flushTaskQueue()
-    expect(seen).toEqual([
-      [1, 0],
-      [2, 1],
-    ])
-    expect(store.count).toBe(2)
-    stop()
-  })
-
-  it('delivers state written by an immediate callback', () => {
-    const store = createCounter()
-    const seen: number[] = []
-
-    const stop = store.$subscribe(
-      (value) => {
-        seen.push(value.count)
-        if (value.count === 0) store.increment()
-      },
-      { immediate: true },
-    )
-
-    expect(seen).toEqual([0])
-    flushTaskQueue()
-    expect(seen).toEqual([0, 1])
-    stop()
-  })
-
   it('rejects writes to getters, actions, special keys and unknown keys', () => {
     const warn = silenceWarnings()
     const store = createCounter()
@@ -561,9 +336,6 @@ describe('defineStore', () => {
 
     expect(Reflect.set(store, '$state', {})).toBe(true)
     expect(store.$state.count).toBe(0)
-
-    expect(Reflect.set(store, '$subscribe', () => undefined)).toBe(true)
-    expect(store.$subscribe).toBeTypeOf('function')
 
     expect(Reflect.set(store, 'missing', 1)).toBe(true)
     expect('missing' in store).toBe(false)
@@ -595,10 +367,11 @@ describe('defineStore', () => {
       ]),
     )
     expect(keys).not.toContain('$state')
-    expect(keys).not.toContain('$subscribe')
     expect(Reflect.ownKeys(store)).toEqual(
-      expect.arrayContaining(['$state', '$subscribe']),
+      expect.arrayContaining(['$state']),
     )
+    expect(Reflect.ownKeys(store)).not.toContain('$subscribe')
+    expect('$subscribe' in store).toBe(false)
     expect('double' in store).toBe(true)
     expect('missing' in store).toBe(false)
   })

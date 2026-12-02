@@ -54,8 +54,6 @@ export interface SharedState {
    * sharing only the node maps is not enough.
    */
   reactiveCore?: ReactiveCore
-  /** Monotonic counter bumped on every observed state write. */
-  mutationEpoch: number
 }
 
 const KEY = Symbol.for('westate.shared.v1')
@@ -102,7 +100,6 @@ function createShared(): SharedState {
     taskQueue: [],
     taskScheduled: false,
     devMode: false,
-    mutationEpoch: 0,
   }
 }
 
@@ -129,14 +126,4 @@ export function getShared(): SharedState {
 export function getReactiveCore(fallback: ReactiveCore): ReactiveCore {
   const shared = getShared()
   return (shared.reactiveCore ??= fallback)
-}
-
-/** Marks observable state as changed. Cheap enough for every write path. */
-export function bumpMutationEpoch(): void {
-  getShared().mutationEpoch++
-}
-
-/** Reads the current write counter. */
-export function getMutationEpoch(): number {
-  return getShared().mutationEpoch
 }

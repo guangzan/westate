@@ -31,7 +31,7 @@
 - **零样板接入**：`defineConfig()` 后页面/组件只加一个 `store` 字段；state 与 getters 自动映射进 data，actions 自动注入。
 - **按需视图**：需要拍平、改名或只暴露部分字段时，把 `store` 写成返回视图的函数。
 - **类型完整**：state / getters / actions 全量推导；getter 只读，action 保留原签名。
-- **动作级批处理**：一个 action 内多次写状态只触发一次订阅与一次渲染调度。
+- **动作级批处理**：一个 action 内多次写状态只触发一次响应式更新与一次渲染调度。
 - **持久化插件**：按路径或选择器异步持久化到小程序 storage（优先 `wx.*Storage` 异步 API），支持版本迁移、防抖。
 - **体积可控**：无框架依赖，支持 tree-shakeable。
 
@@ -208,14 +208,9 @@ defineConfig({
   patchComponent: true, // 默认 true
   devMode: false,       // 默认 false
 })
-```
 
-```ts
-Page({
-  store: counter,
-  onLoad() {
-    this.increment()
-  },
+App({
+  onLaunch() {}
 })
 ```
 
@@ -228,7 +223,6 @@ Page({
 - 补丁前先校验所有启用目标：全局构造器缺失或不是函数时直接抛错，且不产生部分补丁。
 - 两个补丁都关闭时只应用 `devMode`，不要求全局构造器存在；自定义宿主或测试场景使用 `bindData()`。
 - 未知字段、非布尔值直接抛错。
-- 旧版本字段 `mapState` / `mapActions` 不再是本库 API，也不会被识别；它们会和其他未知字段一样原样透传给 `Page` / `Component`。
 
 #### `store` 字段
 
@@ -238,7 +232,7 @@ Page({
 // 1. 实例形态：全自动
 Page({ store: counter })
 
-// 2. 函数视图：显式选择字段与动作，store 由闭包捕获
+// 2. 函数视图：显式选择字段与动作
 Page({
   store: () => ({
     count: counter.count,
@@ -265,7 +259,7 @@ Page({
 - **不设置 `this.$store`**；需要完整 store 时，把需要的字段或动作显式放进视图。
 - data 键与页面 `data`、组件 `data` / `properties` 同名，或方法名与已有方法 / 框架保留成员同名时，注册阶段直接抛错。
 - data 键和动作集合在注册时冻结。运行期新增键会被忽略；已有 data 键缺失时保留上一次有效值；两者仅在开发模式告警。
-- 注册时视图抛错或返回非普通对象会终止注册；运行期抛错会打印错误并保留上一次有效 data，下一次状态变化时重试。
+- 注册时视图抛错或返回非普通对象会终止注册；运行期抛错会打印错误并保留上一次有效 data。抛错前已读取的状态仍会在下次变化时重新执行视图；若抛错发生在读取任何响应式状态之前，这次运行没有建立依赖，后续状态变化不会再触发该视图（需要修复视图本身）。
 - 需要组件实例属性（如 `properties.id`）参与选择时，使用 `bindData`。
 
 #### 页面字段
@@ -321,7 +315,6 @@ setup 返回数组、`null` 或其他非普通对象也会抛 `TypeError`。
 | `store.<getter>` | 解包值（readonly） | 只读；赋值告警并忽略 |
 | `store.<action>` | 原函数类型 | 自动批处理；不绑定 `this` |
 | `store.$state` | 仅 state 键的对象 | 覆盖全部 state 键的实时读写代理 |
-| `store.$subscribe(cb, options?)` | `() => void` | 订阅状态快照 |
 
 state 键集合在定义期冻结：
 
@@ -332,15 +325,14 @@ store.$state.foo = 1     // 开发告警，忽略
 
 生产模式静默忽略。`delete store.count`、`Object.defineProperty(store, ...)` 同样被忽略。
 
-`Object.keys(store)` 只枚举 state / getter / action；`$state`、`$subscribe` 在 `Reflect.ownKeys(store)` 中可见但不可枚举，避免被对象展开带进页面 data。
+`Object.keys(store)` 只枚举 state / getter / action；`$state` 在 `Reflect.ownKeys(store)` 中可见但不可枚举，避免被对象展开带进页面 data。
 
-#### 已移除的 store 表面
+#### 批量写入、重置与清理
 
-`$id`、`$patch`、`$dispose`、`$disposed`、`$reset` 都不存在：
+store 是模块单例，没有 id 注册表或释放生命周期：
 
-- store 是模块单例，没有 id 注册表或释放生命周期；
 - 批量写入直接写在 action 里；
-- 清理订阅用 `$subscribe()` 返回的 stop；
+- 监听状态变化用 `effect()`，保存返回的 stop 以便释放；
 - 重置状态在 setup 内缓存初始值并返回自定义 action。
 
 ```ts
@@ -355,45 +347,44 @@ const userStore = defineStore(() => {
 })
 ```
 
-#### `store.$subscribe(callback, options)`
+#### 监听状态变化
+
+store 不提供 `$subscribe`。需要观察状态时，用公开的 `effect()` 读取 `$state` 或具体字段。`effect` 首次会立即执行一次：
 
 ```ts
-interface SubscribeOptions<T = any> {
-  paths?: readonly string[]       // 订阅指定路径
-  selector?: (state: T) => any    // 自定义选择器，优先于 paths；只接收 state
-  immediate?: boolean             // 立即回调一次初始值
-  flush?: 'sync' | 'post'         // 默认 sync；post 合并到微任务
-  onError?: (error: unknown) => void
-}
-```
+import { effect, snapshot } from 'westate'
 
-```ts
-const stop = store.$subscribe(
-  (value, previous) => {
-    // 默认订阅整个 state：value 是快照
-    // paths: value 形如 { count: 1, 'user.name': 'Ada' }
-    // selector: value 是选择器返回值
-  },
-  { paths: ['count', 'user.name'] },
-)
+let previous: unknown
+let first = true
+
+const stop = effect(() => {
+  const next = snapshot(store.$state)
+  if (first) {
+    first = false
+    previous = next
+    return
+  }
+  onStateChange(next, previous)
+  previous = next
+})
 
 stop()
 ```
 
-`selector` 的入参是解包后的 state，不包含 action / getter：
+只关心部分字段时直接读字段，比快照整个 state 更省：
 
 ```ts
-store.$subscribe(
-  (count) => console.log(count),
-  { selector: (state) => state.count },
-)
+const stop = effect(() => {
+  const items = snapshot(cart.items)
+  updateBadge(items.length)
+})
 ```
 
-订阅为只读快照，修改快照不会影响 store。`selector` 的返回值必须能被 `snapshot()` 处理：返回 `state` 的某个字段或只含普通值的对象。回调异常、`selector`/`paths` 求值异常以及 `snapshot()` 拒绝的值都会被捕获并交给 `onError`；失败的一次运行不计入初始基线，恢复后仍会投递最新值。
+注意：
 
-`flush: 'sync'` 在状态写入的同一调用栈内回调。若回调内部继续写 state，底层 effect 无法在执行中重入，订阅会在微任务里补一次快照并投递后续值（连续自写 100 次后停止补发，开发模式告警）；需要同步看到每一步时请改用 `flush: 'post'` 或在回调外写入。
-
-异步 action、请求重试、写入缓存等副作用都适合放在 `$subscribe` 中。
+- `effect` 的回调异常会抛给触发写入的调用方；需要隔离时自行 `try/catch`。
+- 不要在 effect 内写同一个 store 的状态；这类“状态归一化”逻辑应放进 action，或由调用方自行异步调度。
+- 快照是只读副本，修改它不会影响 store；`snapshot()` 无法处理的值会抛错，因此状态里不要放函数、symbol 或 `Map` / `Set`。
 
 ### 状态原语
 
@@ -661,7 +652,6 @@ import type {
   SourceMap,
   Store,
   StoreState,
-  SubscribeOptions,
 } from 'westate'
 ```
 
@@ -790,7 +780,7 @@ const article = defineStore(() => {
 })
 ```
 
-action 的自动批处理只覆盖第一个 `await` 之前的同步部分。`await` 之后同一 tick 的多次写入仍会被绑定合并成一次 `setData`，但同步订阅会分别收到通知。需要让订阅只收到一次时，把 `await` 后的写入放进另一个同步 action：
+action 的自动批处理只覆盖第一个 `await` 之前的同步部分。`await` 之后同一 tick 的多次写入仍会被绑定合并成一次 `setData`，但同步 `effect` 会分别收到通知。需要让监听只收到一次时，把 `await` 后的写入放进另一个同步 action：
 
 ```ts
 async function load() {
@@ -948,10 +938,12 @@ const user = defineStore(() => {
 
 store 是模块单例，页面卸载不会销毁它。若需要在退出登录时重置，调用自定义 reset action（见上）。
 
-若某个模块只在特定分包使用，且希望释放订阅，保存 `$subscribe()` 返回的 stop 并调用：
+若某个模块只在特定分包使用，且用 `effect()` 监听了 store，保存返回的 stop 并在退出时调用：
 
 ```ts
-const stop = user.$subscribe(handleChange)
+const stop = effect(() => {
+  handleChange(snapshot(user.$state))
+})
 stop()
 ```
 
@@ -1028,7 +1020,7 @@ Page({
 ├──────────────────────────────────────────────┤
 │ bindData（westate）                          │  effect → 快照 → diff → setData
 ├──────────────────────────────────────────────┤
-│ defineStore（setup）                         │  signal / computed / action / 订阅
+│ defineStore（setup）                         │  signal / computed / action / $state
 ├──────────────────────────────────────────────┤
 │ signal / computed（主入口包装）              │  品牌、自动 reactive、只读派生
 ├──────────────────────────────────────────────┤
@@ -1107,8 +1099,6 @@ setter 通过 `Reflect.set(raw, key, value, proxy)` 调用，`this` 是代理，
 
 一次属性写入可能同时更新 `keySignal` 与 `versionSignal`。如果不加批量，第一个信号会立即刷新 effect，随后第二个信号再次刷新，导致一次写入触发两次执行。所有写陷阱都包在 `batch()` 中，保证一次逻辑写入只刷新一次。
 
-每次实际写入还会递增共享的 `mutationEpoch`。`$subscribe({ flush: 'sync' })` 用它检测「回调内部又写了 state」：alien-signals 不会在 effect 执行期间重入自身，订阅因此会在微任务里补一次快照与通知；连续自写超过 100 次会停止补发并在开发模式告警。
-
 #### 锁定键
 
 `$state` 的节点带 `lockedKeys`。写入或删除不在集合内的键、以及对 `$state` 的任意 `defineProperty`：
@@ -1131,7 +1121,7 @@ setter 通过 `Reflect.set(raw, key, value, proxy)` 调用，`this` 是代理，
 
 代理图的属性信号、版本信号必须存原始值，不能走公开包装，否则会出现双层代理与额外的对象分配。因此内部分层与公开 API 分层是分开的：`reactive()` 只依赖 `RawSignal`。
 
-`signal` 的写入陷阱在值真正变化时递增共享 `mutationEpoch`，供 `$subscribe` 的同步重入检测使用；`-0` 通过单例盒子编码，绕开 `ReactiveCore` 约定的 `!==` 等值比较。
+`signal` 的写入陷阱在值真正变化时才写入底层信号；`-0` 通过单例盒子编码，绕开 `ReactiveCore` 约定的 `!==` 等值比较。
 
 品牌使用 `Symbol.for('westate.signal')` / `Symbol.for('westate.computed')`，因此多份库副本之间仍能识别。`defineStore` 分类时先看 signal 品牌，再看 computed 品牌，最后才把普通函数当 action。
 
@@ -1162,7 +1152,7 @@ V extends Signal<infer T> ? T
 
 store Proxy：
 
-- 读：内置成员（`$state` / `$subscribe`）→ getter → action（缓存包装）→ state 信号；
+- 读：内置成员（`$state`）→ getter → action（缓存包装）→ state 信号；
 - 写：只允许 state 键；getter/action/内置成员/未知键一律告警并忽略；
 - `ownKeys` 汇总 state / getter / action / 内置成员；
 - `Object.keys` 只枚举 state / getter / action（内置成员 descriptor 为非 enumerable），避免 `{...store}` 把函数带进页面 data。
@@ -1182,7 +1172,7 @@ const storeAction = action((...args) => definition.apply(undefined, args))
 - 内部 `toRaw($state)` 返回带 accessor 的 target，已有键的写入仍会落回信号；新增顶层键会绕过代理，属于内部逃生口，不对外暴露；
 - 未知顶层键可被 `lockedKeys` 拦截。
 
-没有 `$id` / `$patch` / `$dispose` / `$disposed` / `$reset`：store 是模块单例，订阅清理由 `$subscribe()` 返回的 stop 负责，重置由 setup 内的自定义 action 表达。
+没有 `$id` / `$patch` / `$dispose` / `$disposed` / `$reset`：store 是模块单例，没有释放生命周期，监听清理由 `effect()` 返回的 stop 负责，重置由 setup 内的自定义 action 表达。
 
 ### 5. 绑定与 setData
 

@@ -1,4 +1,5 @@
 import { isPlainObject } from './equal'
+import { reportError } from './env'
 import {
   computed as rawComputed,
   effect,
@@ -8,7 +9,6 @@ import {
   type RawSignal,
 } from './reactivity'
 import { reactive } from './reactive'
-import { bumpMutationEpoch } from './shared'
 
 /** Brand attached to `signal()` results. */
 export const SIGNAL_BRAND = Symbol.for('westate.signal')
@@ -66,7 +66,13 @@ function subscribeTo<T>(read: () => T, fn: (value: T) => void): () => void {
   }
   return effect(() => {
     const value = read()
-    untracked(() => fn(value))
+    untracked(() => {
+      try {
+        fn(value)
+      } catch (error) {
+        reportError(error, 'signal.subscribe subscriber')
+      }
+    })
   })
 }
 
@@ -84,7 +90,6 @@ class WritableSignal<T> implements Signal<T> {
     const wrapped = toStateValue(next) as unknown
     if (Object.is(untracked(() => this.raw()), wrapped)) return
     this.raw(wrapped)
-    bumpMutationEpoch()
   }
 
   peek(): T {
