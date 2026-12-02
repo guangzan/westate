@@ -28,8 +28,7 @@ let componentPatched: AnyConstructor | undefined
 /**
  * Wraps page options only when they opt in with a `store` field. Options
  * already prepared by `connectPage()` have no `store` field and pass through.
- * Unknown fields (including removed `mapState` / `mapActions`) are forwarded
- * untouched.
+ * Unknown fields are forwarded untouched.
  */
 export function wrapPageOptions(options: any): any {
   if (!options || typeof options !== 'object' || !options.store) return options

@@ -42,7 +42,6 @@ const UNKNOWN = Symbol('westate.unknown')
 const RESERVED_ACTION_NAMES = new Set<string>([
   '$store',
   '$state',
-  '$subscribe',
   'data',
   'properties',
   'methods',

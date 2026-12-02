@@ -114,41 +114,25 @@ counter.rename('Grace')
 const readValue: number = counter.read()
 void readValue
 
-const stop = counter.$subscribe((value, previous) => {
-  const next: number = value.count
-  void previous
-  void next
-})
-stop()
-
-const selectedStop = counter.$subscribe(
-  (value: number) => void value,
-  {
-    selector: (store) => {
-      const value: number = store.count
-      return value
-    },
-  },
-)
-selectedStop()
-
 // @ts-expect-error getters are readonly
 counter.double = 1
-// @ts-expect-error $id was removed
+// @ts-expect-error $id is not part of the store surface
 counter.$id
-// @ts-expect-error $patch was removed
+// @ts-expect-error $patch is not part of the store surface
 counter.$patch({ count: 1 })
-// @ts-expect-error $dispose was removed
+// @ts-expect-error $dispose is not part of the store surface
 counter.$dispose()
-// @ts-expect-error $disposed was removed
+// @ts-expect-error $disposed is not part of the store surface
 void counter.$disposed
 // @ts-expect-error $state only contains state keys
 counter.$state.missing = 1
-// @ts-expect-error $reset was removed
+// @ts-expect-error $subscribe was removed; use effect() with $state
+counter.$subscribe(() => {})
+// @ts-expect-error $reset is not part of the store surface
 counter.$reset()
 // @ts-expect-error setup members must be signal/computed/function
 defineStore(() => ({ label: 'nope' }))
-// @ts-expect-error the options form was removed
+// @ts-expect-error defineStore only accepts the setup form
 defineStore({ state: () => ({ count: 0 }) })
 
 const configOptions: DefineConfigOptions = {
@@ -227,16 +211,6 @@ void main.refreshBinding
 
 // @ts-expect-error bindData no longer accepts options
 bindData(instance, sources, { onError: (error: unknown) => void error })
-
-counter.$subscribe(
-  (value) => void value,
-  {
-    selector: (state) => {
-      // @ts-expect-error selectors only receive state, not actions
-      return state.increment()
-    },
-  },
-)
 
 const asyncStorage: PersistStorage = {
   get: async () => null,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { persistStore, type PersistStorage } from '../src/persist'
+import { effect } from '../src/reactivity'
 import { signal } from '../src/signals'
 import { defineStore } from '../src/store'
 
@@ -266,7 +267,7 @@ describe('persistStore', () => {
     await handle.stop()
   })
 
-  it('applies path restores atomically for subscribers', async () => {
+  it('applies path restores atomically', async () => {
     const storage = createStorage()
     storage.data.set('store', envelope({ a: 1, b: 2 }))
     const store = defineStore(() => {
@@ -276,7 +277,15 @@ describe('persistStore', () => {
       return { a, b, noop }
     })
     const seen: Array<{ a: number; b: number }> = []
-    store.$subscribe((value) => seen.push({ a: value.a, b: value.b }))
+    let first = true
+    const stop = effect(() => {
+      const next = { a: store.a, b: store.b }
+      if (first) {
+        first = false
+        return
+      }
+      seen.push(next)
+    })
 
     const handle = await persistStore(store, {
       key: 'store',
@@ -286,6 +295,7 @@ describe('persistStore', () => {
     })
 
     expect(seen).toEqual([{ a: 1, b: 2 }])
+    stop()
     await handle.stop()
   })
 

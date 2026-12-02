@@ -1,17 +1,9 @@
 import { isUnsafeKey } from './binding'
-import { deepEqual, isPlainObject } from './equal'
-import { isDevMode, reportError, warn } from './env'
+import { isPlainObject } from './equal'
+import { isDevMode, warn } from './env'
 import { setStoreMeta } from './meta'
-import { getByPath } from './path'
-import { action, effect, untracked, type EffectStop } from './reactivity'
-import {
-  lockReactiveKeys,
-  reactive,
-  snapshot,
-  trackReactiveValue,
-} from './reactive'
-import { queueTask } from './scheduler'
-import { getMutationEpoch } from './shared'
+import { action } from './reactivity'
+import { lockReactiveKeys, reactive, trackReactiveValue } from './reactive'
 import {
   isComputedValue,
   isSignalValue,
@@ -20,23 +12,6 @@ import {
 } from './signals'
 
 export type AnyFunction = (...args: any[]) => any
-
-export type StoreSubscriber = (value: any, previous: any) => void
-
-export interface SubscribeOptions<T = any> {
-  /** Subscribe to specific paths instead of the whole state tree. */
-  paths?: readonly string[]
-  /** Custom selector over state only. Takes precedence over `paths`. */
-  selector?: (state: T) => any
-  /** Call the subscriber synchronously with the initial value. */
-  immediate?: boolean
-  /**
-   * `sync` (default) invokes the subscriber when the state changes.
-   * `post` coalesces changes into the next microtask.
-   */
-  flush?: 'sync' | 'post'
-  onError?: (error: unknown) => void
-}
 
 /** State keys of a setup return value. */
 export type StateKeys<T> = {
@@ -102,10 +77,6 @@ export type StoreActions<T> = {
 
 export interface StoreBase<T extends object> {
   readonly $state: StoreState<T>
-  $subscribe(
-    callback: StoreSubscriber,
-    options?: SubscribeOptions<StoreState<T>>,
-  ): EffectStop
 }
 
 export type Store<T extends object> = StoreState<T> &
@@ -113,7 +84,7 @@ export type Store<T extends object> = StoreState<T> &
   StoreActions<T> &
   StoreBase<T>
 
-const SPECIAL_KEYS = new Set<string>(['$state', '$subscribe'])
+const SPECIAL_KEYS = new Set<string>(['$state'])
 
 function assertKey(key: string): void {
   if (key.startsWith('$')) {
@@ -210,150 +181,8 @@ export function defineStore<T extends object>(
   const actionCache = new Map<string, AnyFunction>()
   let store!: Store<T>
 
-  function subscribe(
-    callback: StoreSubscriber,
-    subscribeOptions: SubscribeOptions<StoreState<T>> = {},
-  ): EffectStop {
-    if (typeof callback !== 'function') {
-      throw new TypeError('[westate] $subscribe() expects a callback.')
-    }
-
-    const flushMode = subscribeOptions.flush ?? 'sync'
-    const onError =
-      subscribeOptions.onError ??
-      ((error: unknown) => reportError(error, '$subscribe subscriber'))
-    const handleError = (error: unknown): void => {
-      try {
-        onError(error)
-      } catch (handlerError) {
-        reportError(handlerError, '$subscribe onError')
-      }
-    }
-
-    const select = (): unknown => {
-      if (typeof subscribeOptions.selector === 'function') {
-        return subscribeOptions.selector(state as unknown as StoreState<T>)
-      }
-      if (subscribeOptions.paths !== undefined) {
-        const selected: Record<string, unknown> = {}
-        for (const path of subscribeOptions.paths) {
-          selected[path] = getByPath(state, path)
-        }
-        return selected
-      }
-      return state
-    }
-
-    let previous: unknown
-    let latest: unknown
-    let first = true
-    let pending = false
-    let stopped = false
-    let checking = false
-    let recheckRuns = 0
-
-    const notify = (): void => {
-      const oldValue = previous
-      previous = latest
-      const epoch = getMutationEpoch()
-      untracked(() => {
-        try {
-          callback(latest, oldValue)
-        } catch (error) {
-          handleError(error)
-        }
-      })
-      if (getMutationEpoch() !== epoch) scheduleRecheck()
-    }
-
-    const deliver = (): void => {
-      if (deepEqual(latest, previous)) {
-        previous = latest
-        return
-      }
-      notify()
-    }
-
-    const scheduleRecheck = (): void => {
-      if (checking) return
-      if (recheckRuns >= 100) {
-        warn('$subscribe() re-entered too many times.')
-        return
-      }
-      checking = true
-      queueTask(() => {
-        checking = false
-        if (stopped) return
-        recheckRuns++
-        let next: unknown
-        try {
-          next = untracked(() => snapshot(select()))
-        } catch (error) {
-          handleError(error)
-          return
-        }
-        if (deepEqual(next, latest)) return
-        latest = next
-        deliver()
-      })
-    }
-
-    const stop = effect(() => {
-      if (stopped) return
-      recheckRuns = 0
-      try {
-        const next = snapshot(select())
-        if (first) {
-          first = false
-          previous = next
-          latest = next
-          if (subscribeOptions.immediate) {
-            const epoch = getMutationEpoch()
-            untracked(() => {
-              try {
-                callback(next, undefined)
-              } catch (error) {
-                handleError(error)
-              }
-            })
-            if (getMutationEpoch() !== epoch) scheduleRecheck()
-          }
-          return
-        }
-
-        latest = next
-        if (flushMode === 'sync') {
-          deliver()
-          return
-        }
-
-        if (pending) return
-        pending = true
-        queueTask(() => {
-          pending = false
-          if (stopped) return
-          deliver()
-        })
-      } catch (error) {
-        // A selector may throw or `snapshot()` may reject the selected value.
-        // Treat the failed run as past the initial baseline so the next valid
-        // snapshot is still delivered to the subscriber.
-        first = false
-        handleError(error)
-      }
-    })
-
-    const disposeSubscription = (): void => {
-      if (stopped) return
-      stopped = true
-      stop()
-    }
-    return disposeSubscription
-  }
-
   const specials: Record<string, unknown> = {
     $state: state,
-    $subscribe: subscribe,
   }
 
   store = new Proxy(Object.create(null) as Store<T>, {

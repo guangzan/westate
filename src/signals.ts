@@ -9,7 +9,6 @@ import {
   type RawSignal,
 } from './reactivity'
 import { reactive } from './reactive'
-import { bumpMutationEpoch } from './shared'
 
 /** Brand attached to `signal()` results. */
 export const SIGNAL_BRAND = Symbol.for('westate.signal')
@@ -91,7 +90,6 @@ class WritableSignal<T> implements Signal<T> {
     const wrapped = toStateValue(next) as unknown
     if (Object.is(untracked(() => this.raw()), wrapped)) return
     this.raw(wrapped)
-    bumpMutationEpoch()
   }
 
   peek(): T {

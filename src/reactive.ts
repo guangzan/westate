@@ -1,7 +1,7 @@
 import { isPlainObject } from './equal'
 import { isDevMode, warn } from './env'
 import { batch, computed, signal, type RawSignal } from './reactivity'
-import { bumpMutationEpoch, getShared, type ReactiveNode } from './shared'
+import { getShared, type ReactiveNode } from './shared'
 
 export type Reactive<T> = T
 
@@ -53,7 +53,6 @@ export function markRaw<T>(value: T): T {
 
 function bumpVersion(node: ReactiveNode): void {
   node.versionSignal(++node.version)
-  bumpMutationEpoch()
 }
 
 function bumpKeys(node: ReactiveNode): void {
