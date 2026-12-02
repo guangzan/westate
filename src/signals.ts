@@ -1,4 +1,5 @@
 import { isPlainObject } from './equal'
+import { reportError } from './env'
 import {
   computed as rawComputed,
   effect,
@@ -66,7 +67,13 @@ function subscribeTo<T>(read: () => T, fn: (value: T) => void): () => void {
   }
   return effect(() => {
     const value = read()
-    untracked(() => fn(value))
+    untracked(() => {
+      try {
+        fn(value)
+      } catch (error) {
+        reportError(error, 'signal.subscribe subscriber')
+      }
+    })
   })
 }
 

@@ -2,7 +2,6 @@ import {
   assertDataKey,
   autoStateSources,
   isUnsafeKey,
-  resolveInitialData,
   type ActionEntry,
   type SourceMap,
 } from './binding'
@@ -63,10 +62,61 @@ export function assertDataKeyCollisions(
   }
 }
 
+/**
+ * Values `setData` can never carry: non-plain objects (Map, Set, class
+ * instances) and values JSON cannot express. Marked-raw values never reach
+ * here because `snapshot()` returns them untouched.
+ */
+function isUnsendableValue(value: unknown): boolean {
+  if (value === null) return false
+  const type = typeof value
+  if (type === 'function' || type === 'symbol' || type === 'bigint') return true
+  if (type !== 'object') return false
+  return (
+    !Array.isArray(value) &&
+    !(value instanceof Date) &&
+    !isPlainObject(value)
+  )
+}
+
 export function resolveInstanceMapping(
   store: Record<string, any>,
 ): ResolvedStoreMapping {
-  const sources = autoStateSources(store)
+  const candidates = autoStateSources(store)
+  const sources: SourceMap = Object.create(null)
+  const initialData: Record<string, unknown> = {}
+
+  for (const key of Object.keys(candidates)) {
+    const source = candidates[key]!
+    let value: unknown
+    try {
+      value = source()
+    } catch (error) {
+      // The getter may recover once its dependencies are ready; keep the key
+      // so the binding can bind it later.
+      reportError(error, `initial data for "${key}"`)
+      initialData[key] = undefined
+      sources[key] = source
+      continue
+    }
+
+    try {
+      initialData[key] = snapshot(value)
+    } catch (error) {
+      if (isUnsendableValue(value)) {
+        // A Map/Set/class instance (or a function) would fail on every flush;
+        // drop the key once instead of binding an always-`undefined` field.
+        reportError(error, `data key "${key}"`)
+        continue
+      }
+      // A plain value that `snapshot()` rejects now (a cycle, or an
+      // unsendable child) keeps its key and recovers on a later change.
+      reportError(error, `initial data for "${key}"`)
+      initialData[key] = undefined
+    }
+    sources[key] = source
+  }
+
   const meta = getStoreMeta(store)
   const actions: ActionEntry[] = meta
     ? meta.actionKeys.map((name) => [name, store[name]] as ActionEntry)
@@ -75,7 +125,7 @@ export function resolveInstanceMapping(
   return {
     instance: store,
     sources,
-    initialData: resolveInitialData(sources),
+    initialData,
     dataKeys: Object.keys(sources),
     actions,
   }

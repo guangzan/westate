@@ -185,22 +185,6 @@ export function attachActions(
   }
 }
 
-/** Computes the initial page/component data for a mapping. */
-export function resolveInitialData(
-  sources: SourceMap,
-): Record<string, unknown> {
-  const data: Record<string, unknown> = {}
-  for (const key of Object.keys(sources)) {
-    try {
-      data[key] = snapshot(sources[key]!())
-    } catch (error) {
-      reportError(error, `initial data for "${key}"`)
-      data[key] = undefined
-    }
-  }
-  return data
-}
-
 function hasOwn(object: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key)
 }
@@ -408,6 +392,7 @@ export function bindData(
 
   for (const key of keys) {
     const source = sources[key]!
+    let failureReported = false
     stops.push(
       effect(() => {
         if (disposed) return
@@ -415,9 +400,15 @@ export function bindData(
         try {
           next = snapshot(source())
         } catch (error) {
-          reportBindingError(error, key)
+          // Report the same persistent failure once; a value that can never be
+          // sent with setData must not log on every flush.
+          if (!failureReported) {
+            failureReported = true
+            reportBindingError(error, key)
+          }
           return
         }
+        failureReported = false
         observed[key] = next
         pending[key] = next
         schedule()

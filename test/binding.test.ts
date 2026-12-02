@@ -270,6 +270,38 @@ describe('bindData', () => {
     }
   })
 
+  it('reports a persistent source failure only once', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const state = reactive({ a: 0, b: 0 })
+    const instance = createInstance({ a: 0, b: 0 })
+    try {
+      const binding = bindData(instance, {
+        a: () => {
+          void state.a
+          throw new Error('unsupported value')
+        },
+        b: () => state.b,
+      })
+      flushTaskQueue()
+
+      state.a = 1
+      flushTaskQueue()
+      state.a = 2
+      flushTaskQueue()
+      state.b = 5
+      flushTaskQueue()
+
+      const reports = errorSpy.mock.calls.filter(([message]) =>
+        String(message).includes('binding "a"'),
+      )
+      expect(reports).toHaveLength(1)
+      expect(instance.data).toMatchObject({ a: 0, b: 5 })
+      binding.dispose()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
   it('resends full values after a setData failure', () => {
     const state = reactive({ user: { name: 'Ada' } })
     const instance = createInstance({ user: { name: 'Ada' } })

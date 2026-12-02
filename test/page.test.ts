@@ -53,6 +53,40 @@ describe('connectPage', () => {
     expect(page.data.count).toBe(2)
   })
 
+  it('skips getters whose value cannot be sent with setData', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = defineStore(() => {
+      const count = signal(0)
+      const lookup = computed(() => new Map([['a', count.value]]))
+      function increment() {
+        count.value = count.value + 1
+      }
+      return { count, lookup, increment }
+    })
+
+    try {
+      const options = connectPage({ store })
+      expect(options.data).not.toHaveProperty('lookup')
+      expect(options.data).toMatchObject({ count: 0 })
+
+      const page = instantiate(options)
+      options.onLoad.call(page, {})
+      page.increment()
+      flushTaskQueue()
+      page.increment()
+      flushTaskQueue()
+
+      expect(page.data).toMatchObject({ count: 2 })
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('data key "lookup"'),
+        expect.any(Error),
+      )
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
   it('supports an explicit view without setting $store', () => {
     const store = createStore()
     const options = connectPage({

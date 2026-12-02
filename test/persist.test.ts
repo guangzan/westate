@@ -344,6 +344,31 @@ describe('persistStore', () => {
     await handle.stop()
   })
 
+  it('rolls back applied paths when a later path cannot be restored', async () => {
+    const storage = createStorage()
+    storage.data.set('store', envelope({ a: 42, 'nested.x': 7 }))
+    const onError = vi.fn()
+    const store = defineStore(() => {
+      const a = signal(0)
+      const nested = signal<Record<string, number> | null>(null)
+      return { a, nested }
+    })
+
+    const handle = await persistStore(store, {
+      key: 'store',
+      storage,
+      paths: ['a', 'nested.x'],
+      debounce: 0,
+      onError,
+    })
+
+    expect(handle.restored).toBe(false)
+    expect(store.a).toBe(0)
+    expect(store.nested).toBeNull()
+    expect(onError).toHaveBeenCalledTimes(1)
+    await handle.stop()
+  })
+
   it('does not overwrite storage when a saved path root is gone', async () => {
     const storage = createStorage()
     const original = envelope({ 'legacy.name': 'Ada' })
