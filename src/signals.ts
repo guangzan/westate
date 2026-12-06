@@ -11,9 +11,9 @@ import {
 import { reactive } from './reactive'
 
 /** Brand attached to `signal()` results. */
-export const SIGNAL_BRAND = Symbol.for('westate.signal')
+export const SIGNAL_BRAND = Symbol.for('xinhao.signal')
 /** Brand attached to `computed()` results. */
-export const COMPUTED_BRAND = Symbol.for('westate.computed')
+export const COMPUTED_BRAND = Symbol.for('xinhao.computed')
 
 /**
  * A readonly derived value. Mirrors Preact Signals' `ReadonlySignal`:
@@ -62,7 +62,7 @@ function toStateValue(value: unknown): unknown {
 /** Subscribes `fn` to `read`'s value; returns a stop function. */
 function subscribeTo<T>(read: () => T, fn: (value: T) => void): () => void {
   if (typeof fn !== 'function') {
-    throw new TypeError('[westate] signal.subscribe() expects a function.')
+    throw new TypeError('[xinhao] signal.subscribe() expects a function.')
   }
   return effect(() => {
     const value = read()
@@ -174,7 +174,7 @@ export function computed<T>(
   getter: (previousValue?: T) => T,
 ): Computed<T> {
   if (typeof getter !== 'function') {
-    throw new TypeError('[westate] computed() expects a getter function.')
+    throw new TypeError('[xinhao] computed() expects a getter function.')
   }
   return new DerivedSignal<T>(rawComputed(getter))
 }

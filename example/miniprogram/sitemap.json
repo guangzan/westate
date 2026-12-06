@@ -1,5 +1,5 @@
 {
-  "desc": "westate example sitemap",
+  "desc": "xinhao example sitemap",
   "rules": [
     { "action": "allow", "page": "*" }
   ]

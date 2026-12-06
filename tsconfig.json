@@ -21,7 +21,7 @@
     "noEmit": true,
     "resolveJsonModule": true,
     "paths": {
-      "westate": ["./src/index.ts"]
+      "xinhao": ["./src/index.ts"]
     }
   },
   "include": ["src", "test", "scripts", "tsup.config.ts", "vitest.config.ts"]

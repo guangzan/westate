@@ -22,8 +22,8 @@ import {
   type Signal,
   type SourceMap,
   type Store,
-} from 'westate'
-import * as main from 'westate'
+} from 'xinhao'
+import * as main from 'xinhao'
 
 declare function Page(options: any): void
 

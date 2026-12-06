@@ -1,5 +1,5 @@
 /// <reference types="miniprogram-api-typings" />
-import { computed, defineStore, selectState, signal } from 'westate'
+import { computed, defineStore, selectState, signal } from 'xinhao'
 
 /**
  * Verifies the `selectState` contract against the official mini-program

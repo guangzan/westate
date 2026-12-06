@@ -4,7 +4,7 @@ import { deepEqual, isPlainObject } from '../src/equal'
 import { snapshot } from '../src/reactive'
 
 /**
- * A mini-program page can hand westate data created in another JS realm
+ * A mini-program page can hand xinhao data created in another JS realm
  * (`instance.data` under an isolated page context). Those objects have a
  * different Object.prototype, so identity checks must not reject them.
  */

@@ -1,4 +1,4 @@
-const { computed, defineStore, signal } = require('westate')
+const { computed, defineStore, signal } = require('xinhao')
 
 let nextId = 4
 
@@ -6,7 +6,7 @@ const todoStore = defineStore(() => {
   const filter = signal('all')
   const todos = signal([
     { id: '1', title: '阅读 alien-signals 源码', done: true },
-    { id: '2', title: '接入 westate', done: false },
+    { id: '2', title: '接入 xinhao', done: false },
     { id: '3', title: '把示例跑起来', done: false },
   ])
 

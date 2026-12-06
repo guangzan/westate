@@ -1,4 +1,4 @@
-const { computed, defineStore, signal } = require('westate')
+const { computed, defineStore, signal } = require('xinhao')
 
 const initialUser = {
   name: 'Ada Lovelace',

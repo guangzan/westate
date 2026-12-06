@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import * as westate from '../src/index'
+import * as xinhao from '../src/index'
 
 describe('public API surface', () => {
   it('exposes every public API from the main entry', () => {
-    expect(Object.keys(westate).sort()).toEqual([
+    expect(Object.keys(xinhao).sort()).toEqual([
       'action',
       'batch',
       'bindData',

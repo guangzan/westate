@@ -69,12 +69,12 @@ export interface PersistHandle {
 }
 
 interface Envelope {
-  __westate__: 1
+  __xinhao__: 1
   v: number
   d: unknown
 }
 
-const TYPE_KEY = '__westate_type__'
+const TYPE_KEY = '__xinhao_type__'
 
 function setRecordKey(
   target: Record<string, unknown>,
@@ -145,7 +145,7 @@ function encodePersistValue(value: unknown, path = 'root'): unknown {
   }
   const tag = Object.prototype.toString.call(value)
   throw new TypeError(
-    `[westate] persistStore() only supports JSON-safe state (plain objects, arrays, Date, primitives); found ${tag} at "${path}".`,
+    `[xinhao] persistStore() only supports JSON-safe state (plain objects, arrays, Date, primitives); found ${tag} at "${path}".`,
   )
 }
 
@@ -161,7 +161,7 @@ function decodePersistValue(value: unknown): unknown {
     if (type === 'date') {
       if (value.value === null) return new Date(Number.NaN)
       if (typeof value.value !== 'string') {
-        throw new TypeError('[westate] Invalid persisted Date value.')
+        throw new TypeError('[xinhao] Invalid persisted Date value.')
       }
       return new Date(value.value)
     }
@@ -171,11 +171,11 @@ function decodePersistValue(value: unknown): unknown {
       if (raw === 'Infinity') return Infinity
       if (raw === '-Infinity') return -Infinity
       if (raw === '-0') return -0
-      throw new TypeError('[westate] Invalid persisted number value.')
+      throw new TypeError('[xinhao] Invalid persisted number value.')
     }
     if (type === 'object') {
       if (!Array.isArray(value.value)) {
-        throw new TypeError('[westate] Invalid persisted object value.')
+        throw new TypeError('[xinhao] Invalid persisted object value.')
       }
       const output: Record<string, unknown> = {}
       for (const entry of value.value) {
@@ -184,7 +184,7 @@ function decodePersistValue(value: unknown): unknown {
           entry.length !== 2 ||
           typeof entry[0] !== 'string'
         ) {
-          throw new TypeError('[westate] Invalid persisted object entry.')
+          throw new TypeError('[xinhao] Invalid persisted object entry.')
         }
         setRecordKey(output, entry[0], decodePersistValue(entry[1]))
       }
@@ -239,7 +239,7 @@ function assertPathRoot(state: unknown, path: string): void {
   const segments = parsePath(path)
   if (segments.length === 0) {
     throw new TypeError(
-      '[westate] persistStore(): `paths` cannot contain an empty path.',
+      '[xinhao] persistStore(): `paths` cannot contain an empty path.',
     )
   }
   if (
@@ -247,7 +247,7 @@ function assertPathRoot(state: unknown, path: string): void {
     (typeof state !== 'object' && typeof state !== 'function')
   ) {
     throw new TypeError(
-      `[westate] persistStore(): cannot resolve path "${path}" on a non-object state.`,
+      `[xinhao] persistStore(): cannot resolve path "${path}" on a non-object state.`,
     )
   }
   const root = segments[0]!
@@ -256,7 +256,7 @@ function assertPathRoot(state: unknown, path: string): void {
     // can recover instead of failing forever.
     void (state as Record<PropertyKey, unknown>)[root]
     throw new TypeError(
-      `[westate] persistStore(): path "${path}" has no root key "${String(root)}" in state.`,
+      `[xinhao] persistStore(): path "${path}" has no root key "${String(root)}" in state.`,
     )
   }
 }
@@ -304,7 +304,7 @@ function callWx<T>(
     }
 
     if (api === undefined) {
-      fail(new TypeError('[westate] storage API is unavailable.'))
+      fail(new TypeError('[xinhao] storage API is unavailable.'))
       return
     }
 
@@ -420,7 +420,7 @@ async function restore<S extends object>(
   if (options.paths !== undefined) {
     if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) {
       throw new TypeError(
-        '[westate] persistStore(): saved data for `paths` is not an object.',
+        '[xinhao] persistStore(): saved data for `paths` is not an object.',
       )
     }
     const state = getWritableState(store)
@@ -456,7 +456,7 @@ async function restore<S extends object>(
           }
           if (parent === null || typeof parent !== 'object') {
             throw new TypeError(
-              `[westate] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
+              `[xinhao] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
             )
           }
           const target = parent as Record<PropertyKey, unknown>
@@ -469,12 +469,12 @@ async function restore<S extends object>(
           })
           if (!setByPath(state, path, value, { create: false })) {
             throw new TypeError(
-              `[westate] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
+              `[xinhao] persistStore(): path "${path}" could not be restored because an intermediate segment is missing or not an object in the current state.`,
             )
           }
           if (!deepEqual(getByPath(state, path), value)) {
             throw new TypeError(
-              `[westate] persistStore(): path "${path}" could not be restored.`,
+              `[xinhao] persistStore(): path "${path}" could not be restored.`,
             )
           }
         }
@@ -492,7 +492,7 @@ async function restore<S extends object>(
 
   if (saved === null || typeof saved !== 'object' || Array.isArray(saved)) {
     throw new TypeError(
-      '[westate] persistStore(): saved data is not a state object.',
+      '[xinhao] persistStore(): saved data is not a state object.',
     )
   }
 
@@ -537,7 +537,7 @@ function readEnvelope(
   if (typeof raw !== 'string') {
     onError(
       new TypeError(
-        '[westate] persistStore(): stored value is not a string.',
+        '[xinhao] persistStore(): stored value is not a string.',
       ),
     )
     return undefined
@@ -554,12 +554,12 @@ function readEnvelope(
   if (
     parsed !== null &&
     typeof parsed === 'object' &&
-    (parsed as Envelope).__westate__ === 1
+    (parsed as Envelope).__xinhao__ === 1
   ) {
     if ('d' in (parsed as object)) return parsed as Envelope
     onError(
       new TypeError(
-        '[westate] persistStore(): stored envelope is missing its data field.',
+        '[xinhao] persistStore(): stored envelope is missing its data field.',
       ),
     )
     return undefined
@@ -567,7 +567,7 @@ function readEnvelope(
 
   onError(
     new TypeError(
-      '[westate] persistStore(): stored value is not a westate envelope.',
+      '[xinhao] persistStore(): stored value is not a xinhao envelope.',
     ),
   )
   return undefined
@@ -592,28 +592,28 @@ export async function persistStore<S extends object>(
     store === null ||
     (typeof store !== 'object' && typeof store !== 'function')
   ) {
-    throw new TypeError('[westate] persistStore() requires a store object.')
+    throw new TypeError('[xinhao] persistStore() requires a store object.')
   }
   if (!options || typeof options.key !== 'string') {
-    throw new TypeError('[westate] persistStore() requires a string `key`.')
+    throw new TypeError('[xinhao] persistStore() requires a string `key`.')
   }
   if (options.paths !== undefined) {
     if (!Array.isArray(options.paths)) {
       throw new TypeError(
-        '[westate] persistStore() `paths` must be an array of strings.',
+        '[xinhao] persistStore() `paths` must be an array of strings.',
       )
     }
     for (const path of options.paths) {
       if (typeof path !== 'string' || path === '') {
         throw new TypeError(
-          '[westate] persistStore() `paths` must be an array of non-empty strings.',
+          '[xinhao] persistStore() `paths` must be an array of non-empty strings.',
         )
       }
     }
   }
   if (options.selector && !options.apply) {
     throw new TypeError(
-      '[westate] persistStore() requires `apply` when `selector` is used; automatic restore only supports the whole state or `paths`.',
+      '[xinhao] persistStore() requires `apply` when `selector` is used; automatic restore only supports the whole state or `paths`.',
     )
   }
 
@@ -666,7 +666,7 @@ export async function persistStore<S extends object>(
     let serialized: string
     try {
       const envelope: Envelope = {
-        __westate__: 1,
+        __xinhao__: 1,
         v: version,
         d: encodePersistValue(value),
       }
@@ -777,7 +777,7 @@ export async function persistStore<S extends object>(
       const selected = read()
       if (isThenable(selected)) {
         throw new TypeError(
-          '[westate] persistStore() selector must return synchronously; received a Promise.',
+          '[xinhao] persistStore() selector must return synchronously; received a Promise.',
         )
       }
       next = snapshot(selected)

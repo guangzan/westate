@@ -9,7 +9,7 @@ description: 从 defineConfig 到 store、页面与组件，完成第一次接�
 
 ```ts
 // app.ts
-import { defineConfig } from 'westate'
+import { defineConfig } from 'xinhao'
 
 defineConfig()
 ```
@@ -22,7 +22,7 @@ defineConfig()
 
 ```ts
 // stores/counter.ts
-import { computed, defineStore, signal } from 'westate'
+import { computed, defineStore, signal } from 'xinhao'
 
 export const counter = defineStore(() => {
   const count = signal(0)
@@ -69,7 +69,7 @@ store 对外暴露的 state 是深层只读视图。页面、组件和其他 sto
 
 ```ts
 // pages/counter/index.ts
-import { selectState } from 'westate'
+import { selectState } from 'xinhao'
 import { counter } from '../../stores/counter'
 
 Page({
@@ -99,7 +99,7 @@ Page({
 
 ```ts
 // components/user-card/index.ts
-import { selectState } from 'westate'
+import { selectState } from 'xinhao'
 import { counter } from '../../stores/counter'
 
 Component({

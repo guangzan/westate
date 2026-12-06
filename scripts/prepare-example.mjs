@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
 const npmDir = path.join(root, 'example', 'miniprogram', 'miniprogram_npm')
-const target = path.join(npmDir, 'westate')
+const target = path.join(npmDir, 'xinhao')
 const alienTarget = path.join(npmDir, 'alien-signals')
 
 try {
@@ -24,7 +24,7 @@ await writeFile(
   path.join(target, 'package.json'),
   `${JSON.stringify(
     {
-      name: 'westate',
+      name: 'xinhao',
       version: '0.1.0',
       main: 'index.js',
     },

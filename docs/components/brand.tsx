@@ -18,7 +18,7 @@ export function Brand() {
           strokeLinejoin="round"
         />
       </svg>
-      <span className="text-[15px] font-semibold">westate</span>
+      <span className="text-[15px] font-semibold">xinhao</span>
       <span className="text-xs text-fd-muted-foreground">文档</span>
     </span>
   );

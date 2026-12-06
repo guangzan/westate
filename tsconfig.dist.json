@@ -3,7 +3,7 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "westate": ["./dist/index.d.ts"]
+      "xinhao": ["./dist/index.d.ts"]
     }
   },
   "include": ["test/types/consumer.ts", "test/types/weapp.ts"]

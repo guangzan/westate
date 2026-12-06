@@ -87,7 +87,7 @@ const RESERVED_ACTION_NAMES = new Set<string>([
  */
 export function selectState<T>(read: () => T): T {
   if (typeof read !== 'function') {
-    throw new TypeError('[westate] selectState() expects a reader function.')
+    throw new TypeError('[xinhao] selectState() expects a reader function.')
   }
 
   const shared = getShared()
@@ -208,7 +208,7 @@ function assertNoNestedSelections(data: Record<string, unknown>): void {
 
   if (nested) {
     throw new TypeError(
-      '[westate] selectState() is only supported at the top level of `data`; move the selected value to its own top-level data key.',
+      '[xinhao] selectState() is only supported at the top level of `data`; move the selected value to its own top-level data key.',
     )
   }
 }
@@ -277,22 +277,22 @@ export function assertActionKey(
 
   if (isUnsafeKey(key)) {
     throw new TypeError(
-      `[westate] Cannot expose store action "${key}": the name is not a valid method name.`,
+      `[xinhao] Cannot expose store action "${key}": the name is not a valid method name.`,
     )
   }
   if (RESERVED_ACTION_NAMES.has(key)) {
     throw new Error(
-      `[westate] Cannot expose store action "${key}": the name is reserved by the mini-program runtime or this library.`,
+      `[xinhao] Cannot expose store action "${key}": the name is reserved by the mini-program runtime or this library.`,
     )
   }
   if (placement === 'top-level' && target === 'component') {
     throw new Error(
-      `[westate] Cannot declare store action "${key}" at the Component top level; put it in \`methods\`.`,
+      `[xinhao] Cannot declare store action "${key}" at the Component top level; put it in \`methods\`.`,
     )
   }
   if (dataKeys.has(key)) {
     throw new Error(
-      `[westate] Cannot expose store action "${key}": ${target} data already defines it.`,
+      `[xinhao] Cannot expose store action "${key}": ${target} data already defines it.`,
     )
   }
 }

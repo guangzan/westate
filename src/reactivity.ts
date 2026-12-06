@@ -59,7 +59,7 @@ export const computed: <T>(getter: (previousValue?: T) => T) => RawComputed<T> =
  */
 export const effect: (fn: () => void | EffectStop) => EffectStop = (fn) => {
   if (typeof fn !== 'function') {
-    throw new TypeError('[westate] effect() expects a function.')
+    throw new TypeError('[xinhao] effect() expects a function.')
   }
   return core.effect(() => {
     try {
@@ -102,7 +102,7 @@ export function untracked<T>(fn: () => T): T {
  */
 export function action<F extends (...args: any[]) => any>(fn: F): F {
   if (typeof fn !== 'function') {
-    throw new TypeError('[westate] action() expects a function.')
+    throw new TypeError('[xinhao] action() expects a function.')
   }
   const wrapped = function (this: unknown, ...args: unknown[]): unknown {
     return batch(() => untracked(() => fn.apply(this, args)))

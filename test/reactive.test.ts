@@ -560,10 +560,10 @@ describe('reactive', () => {
   it('does not expose a raw-proxy escape hatch through Symbol.for', () => {
     const state = reactive({ count: 0 })
     expect(
-      (state as Record<PropertyKey, unknown>)[Symbol.for('westate.raw')],
+      (state as Record<PropertyKey, unknown>)[Symbol.for('xinhao.raw')],
     ).toBeUndefined()
     expect(
-      (state as Record<PropertyKey, unknown>)[Symbol.for('westate.isReactive')],
+      (state as Record<PropertyKey, unknown>)[Symbol.for('xinhao.isReactive')],
     ).toBeUndefined()
   })
 

@@ -6,7 +6,7 @@
  * file rather than touching the proxy graph, binding layer or public API.
  *
  * The contract is intentionally primitive: scheduling (`batch`, `untracked`)
- * and equality normalization (`-0`) are westate concerns and live in
+ * and equality normalization (`-0`) are xinhao concerns and live in
  * `src/reactivity.ts`.
  */
 
@@ -25,7 +25,7 @@ export type EffectStop = () => void
 /**
  * A minimal signal runtime. Implementations must:
  *
- * - compare values with `!==` (westate normalizes `-0` around this);
+ * - compare values with `!==` (xinhao normalizes `-0` around this);
  * - let `effect` re-run on dependency changes and return a stop function;
  * - support nested `startBatch` / `endBatch` pairs with a single flush;
  * - treat `setActiveSub(undefined)` as "stop tracking reads" and return the

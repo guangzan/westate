@@ -18,7 +18,7 @@ reactivity          批处理、untracked、-0 归一化
 alien-core          ReactiveCore 适配层，唯一直接导入 alien-signals 的文件
 ```
 
-`ReactiveCore` 只要求 `signal`、`computed`、`effect`、`startBatch`、`endBatch`、`setActiveSub`。批处理、untracked 和等值归一化留在 westate 内。替换响应式内核只需重写 `src/alien-core.ts`。
+`ReactiveCore` 只要求 `signal`、`computed`、`effect`、`startBatch`、`endBatch`、`setActiveSub`。批处理、untracked 和等值归一化留在 xinhao 内。替换响应式内核只需重写 `src/alien-core.ts`。
 
 ## 代理图
 
@@ -123,11 +123,11 @@ interface ReactiveNode {
 
 ESM 与 CJS 产物都内联 alien-signals，产物自包含。微信「构建 npm」在解析只有 `exports`、没有 `main` 的依赖时可能失败，内联避免了这个问题。
 
-代理节点表、调度队列、devMode、绑定表和响应式内核都放在 `Symbol.for('westate.shared.v1')` 对应的宿主全局单例中。品牌使用 `Symbol.for('westate.signal')` 和 `Symbol.for('westate.computed')`。重复打包的 westate 副本因此可以共享同一个响应式依赖图。
+代理节点表、调度队列、devMode、绑定表和响应式内核都放在 `Symbol.for('xinhao.shared.v1')` 对应的宿主全局单例中。品牌使用 `Symbol.for('xinhao.signal')` 和 `Symbol.for('xinhao.computed')`。重复打包的 xinhao 副本因此可以共享同一个响应式依赖图。
 
 宿主全局对象依次尝试 `globalThis`、`global`、`self`、`window`，最后使用 `Function('return this')`。宿主不可扩展时退化为模块内单例。
 
-westate 不 fork alien-signals，只使用它的公开 API。`src/alien-core.ts` 是唯一适配点。
+xinhao 不 fork alien-signals，只使用它的公开 API。`src/alien-core.ts` 是唯一适配点。
 
 ## 复杂度
 

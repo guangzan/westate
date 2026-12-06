@@ -31,7 +31,7 @@ export function getBinding(
   return bindings.get(instance)
 }
 
-const UNKNOWN = Symbol('westate.unknown')
+const UNKNOWN = Symbol('xinhao.unknown')
 
 export function isUnsafeKey(key: string): boolean {
   return (
@@ -46,7 +46,7 @@ export function isUnsafeKey(key: string): boolean {
 export function assertDataKey(key: string): void {
   if (isUnsafeKey(key)) {
     throw new TypeError(
-      `[westate] Invalid data key "${key}". Data keys are top-level WXML fields and cannot contain ".", "[" or "]".`,
+      `[xinhao] Invalid data key "${key}". Data keys are top-level WXML fields and cannot contain ".", "[" or "]".`,
     )
   }
 }
@@ -154,12 +154,12 @@ export function bindData(
 ): DataBinding {
   if (!instance || typeof instance.setData !== 'function') {
     throw new TypeError(
-      '[westate] bindData() requires a Page/Component instance with setData().',
+      '[xinhao] bindData() requires a Page/Component instance with setData().',
     )
   }
   if (bindings.has(instance)) {
     throw new Error(
-      '[westate] bindData() found an existing binding; dispose it before rebinding.',
+      '[xinhao] bindData() found an existing binding; dispose it before rebinding.',
     )
   }
 

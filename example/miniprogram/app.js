@@ -1,10 +1,10 @@
-const { defineConfig } = require('westate')
+const { defineConfig } = require('xinhao')
 
 // Show development warnings inside DevTools; harmless in release builds.
 defineConfig({ devMode: true })
 
 App({
   onLaunch() {
-    console.log('[westate] demo launched')
+    console.log('[xinhao] demo launched')
   },
 })

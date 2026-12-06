@@ -7,12 +7,12 @@ export type Reactive<T> = T
 
 const { proxyNode, rawNode, markedRaw, readonlyViews, readonlySources } =
   getShared()
-const ACCESSOR_CHANGED = Symbol('westate.accessorChanged')
+const ACCESSOR_CHANGED = Symbol('xinhao.accessorChanged')
 
 /** Error thrown when user code tries to mutate store-owned state directly. */
 export function readonlyError(key?: PropertyKey): TypeError {
   return new TypeError(
-    `[westate] State is read-only${key === undefined ? '' : ` (cannot write "${String(key)}")`}. Change state through an action defined in defineStore().`,
+    `[xinhao] State is read-only${key === undefined ? '' : ` (cannot write "${String(key)}")`}. Change state through an action defined in defineStore().`,
   )
 }
 
@@ -648,7 +648,7 @@ function cloneSnapshot(
       typeof value === 'bigint'
     ) {
       throw new TypeError(
-        `[westate] State value at "${path || 'root'}" is a ${typeof value} and cannot be sent with setData.`,
+        `[xinhao] State value at "${path || 'root'}" is a ${typeof value} and cannot be sent with setData.`,
       )
     }
     return value
@@ -661,7 +661,7 @@ function cloneSnapshot(
   if (Array.isArray(value)) {
     if (seen.has(raw)) {
       throw new TypeError(
-        `[westate] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
+        `[xinhao] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
       )
     }
     seen.add(raw)
@@ -681,7 +681,7 @@ function cloneSnapshot(
   if (isPlainObject(raw)) {
     if (seen.has(raw)) {
       throw new TypeError(
-        `[westate] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
+        `[xinhao] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
       )
     }
     seen.add(raw)
@@ -712,7 +712,7 @@ function cloneSnapshot(
 
   const tag = Object.prototype.toString.call(raw).slice(8, -1)
   throw new TypeError(
-    `[westate] State value at "${path || 'root'}" is a ${tag} and cannot be sent with setData; use plain objects, arrays, Date or primitives.`,
+    `[xinhao] State value at "${path || 'root'}" is a ${tag} and cannot be sent with setData; use plain objects, arrays, Date or primitives.`,
   )
 }
 

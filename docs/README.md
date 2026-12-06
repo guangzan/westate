@@ -1,4 +1,4 @@
-# westate docs
+# xinhao docs
 
 文档站点，使用 [Fumadocs](https://fumadocs.dev) 构建，静态导出后部署到 GitHub Pages。
 

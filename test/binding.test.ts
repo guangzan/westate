@@ -261,7 +261,7 @@ describe('bindData', () => {
       count(1)
       flushTaskQueue()
       expect(errorSpy).toHaveBeenLastCalledWith(
-        expect.stringContaining('[westate] binding'),
+        expect.stringContaining('[xinhao] binding'),
         expect.any(Error),
       )
       binding2.dispose()

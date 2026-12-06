@@ -1,4 +1,4 @@
-# westate
+# xinhao
 
 基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。按属性订阅，最小 `setData`，显式声明字段。
 
@@ -15,9 +15,9 @@
 ## 安装
 
 ```bash
-npm install westate
+npm install xinhao
 # 或
-pnpm add westate
+pnpm add xinhao
 ```
 
 安装后在小程序开发者工具中执行「工具 → 构建 npm」。运行环境需要原生 `Proxy`，编译目标为 ES2018。
@@ -28,7 +28,7 @@ pnpm add westate
 
 ```ts
 // app.ts
-import { defineConfig } from 'westate'
+import { defineConfig } from 'xinhao'
 
 defineConfig()
 ```
@@ -39,7 +39,7 @@ defineConfig()
 
 ```ts
 // stores/counter.ts
-import { computed, defineStore, signal } from 'westate'
+import { computed, defineStore, signal } from 'xinhao'
 
 export const counter = defineStore(() => {
   const count = signal(0)
@@ -59,7 +59,7 @@ export const counter = defineStore(() => {
 
 ```ts
 // pages/counter/index.ts
-import { selectState } from 'westate'
+import { selectState } from 'xinhao'
 import { counter } from '../../stores/counter'
 
 Page({

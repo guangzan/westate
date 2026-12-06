@@ -38,7 +38,7 @@ function createAsyncStorage(): PersistStorage & { data: Map<string, string> } {
 }
 
 function envelope(data: unknown, version = 1): string {
-  return JSON.stringify({ __westate__: 1, v: version, d: data })
+  return JSON.stringify({ __xinhao__: 1, v: version, d: data })
 }
 
 function createStore() {
@@ -321,8 +321,8 @@ describe('persistStore', () => {
   it('fails the restore when an intermediate segment is missing', async () => {
     const storage = createStorage()
     const original = envelope({
-      'user.name': { __westate_type__: 'undefined' },
-      'list[0].title': { __westate_type__: 'undefined' },
+      'user.name': { __xinhao_type__: 'undefined' },
+      'list[0].title': { __xinhao_type__: 'undefined' },
       'profile.name': 'Grace',
     })
     storage.data.set('store', original)
@@ -745,7 +745,7 @@ describe('persistStore', () => {
 
   it('round-trips undefined, non-finite numbers, -0, Date and marker-shaped data', async () => {
     const storage = createStorage()
-    const marker = '__westate_type__'
+    const marker = '__xinhao_type__'
     const store = defineStore(() => {
       const special = signal<Record<string, unknown>>({
         missing: undefined,
@@ -812,7 +812,7 @@ describe('persistStore', () => {
 
   it('persists invalid Date values instead of blocking every write', async () => {
     const storage = createStorage()
-    const marker = '__westate_type__'
+    const marker = '__xinhao_type__'
     const store = defineStore(() => {
       const when = signal<Date>(new Date(Number.NaN))
       return { when }
@@ -855,7 +855,7 @@ describe('persistStore', () => {
     const storage = createStorage()
     storage.data.set(
       'store',
-      envelope({ count: { __westate_type__: 'number', value: '-0' } }),
+      envelope({ count: { __xinhao_type__: 'number', value: '-0' } }),
     )
     const store = createStore()
 
@@ -917,7 +917,7 @@ describe('persistStore', () => {
 
   it('reports envelopes without a data field', async () => {
     const storage = createStorage()
-    storage.data.set('store', JSON.stringify({ __westate__: 1, v: 1 }))
+    storage.data.set('store', JSON.stringify({ __xinhao__: 1, v: 1 }))
     const onError = vi.fn()
     const handle = await persistStore(createStore(), {
       key: 'store',
@@ -930,7 +930,7 @@ describe('persistStore', () => {
     await handle.stop()
   })
 
-  it('reports stored values without a westate envelope', async () => {
+  it('reports stored values without a xinhao envelope', async () => {
     const storage = createStorage()
     storage.data.set('store', JSON.stringify({ count: 9 }))
     const onError = vi.fn()

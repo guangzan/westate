@@ -126,11 +126,11 @@ const SPECIAL_KEYS = new Set<string>(['$state'])
 
 function assertKey(key: string): void {
   if (key.startsWith('$')) {
-    throw new TypeError(`[westate] Store cannot use reserved key "${key}".`)
+    throw new TypeError(`[xinhao] Store cannot use reserved key "${key}".`)
   }
   if (isUnsafeKey(key)) {
     throw new TypeError(
-      `[westate] Store key "${key}" is not a valid top-level name.`,
+      `[xinhao] Store key "${key}" is not a valid top-level name.`,
     )
   }
 }
@@ -156,7 +156,7 @@ export function defineStore<T extends object>(
 ): Store<T> {
   if (typeof setup !== 'function') {
     throw new TypeError(
-      '[westate] defineStore(setup) requires a setup function.',
+      '[xinhao] defineStore(setup) requires a setup function.',
     )
   }
 
@@ -168,7 +168,7 @@ export function defineStore<T extends object>(
     !isPlainObject(definition)
   ) {
     throw new TypeError(
-      '[westate] defineStore() setup must return a plain object.',
+      '[xinhao] defineStore() setup must return a plain object.',
     )
   }
 
@@ -179,7 +179,7 @@ export function defineStore<T extends object>(
   for (const key of Reflect.ownKeys(definition)) {
     if (typeof key !== 'string') {
       throw new TypeError(
-        '[westate] defineStore() setup cannot return symbol keys.',
+        '[xinhao] defineStore() setup cannot return symbol keys.',
       )
     }
     assertKey(key)
@@ -192,7 +192,7 @@ export function defineStore<T extends object>(
       actions.set(key, value as AnyFunction)
     } else {
       throw new TypeError(
-        `[westate] Store member "${key}" must be a signal(), computed() or a function.`,
+        `[xinhao] Store member "${key}" must be a signal(), computed() or a function.`,
       )
     }
   }

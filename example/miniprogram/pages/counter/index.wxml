@@ -2,7 +2,7 @@
   <view class="card">
     <view class="title">{{title}}</view>
     <view class="subtitle">
-      状态由 westate 驱动，页面只接收变化路径。
+      状态由 xinhao 驱动，页面只接收变化路径。
     </view>
     <view class="big-number">{{count}}</view>
     <view class="subtitle">double = {{double}}</view>

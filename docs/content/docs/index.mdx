@@ -6,13 +6,13 @@ description: 面向微信小程序的细粒度状态管理。按属性订阅，�
 import { BookOpen, Boxes, Download, Layers, Rocket, Workflow, Zap } from 'lucide-react'
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion'
 
-westate 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。状态按属性建立依赖，页面或组件用 `selectState()` 显式声明需要订阅的字段，只有这些字段会建立 effect，值变化时才生成快照和 `setData`。对象按路径 diff，数组按索引或整体替换，同一 tick 的多次写入只发送一次。
+xinhao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。状态按属性建立依赖，页面或组件用 `selectState()` 显式声明需要订阅的字段，只有这些字段会建立 effect，值变化时才生成快照和 `setData`。对象按路径 diff，数组按索引或整体替换，同一 tick 的多次写入只发送一次。
 
 <Cards>
   <Card icon={<Rocket />} title="快速开始" href="/quickstart" description="从 defineConfig 到 store、页面与组件，完成第一次接入。" />
   <Card icon={<Zap />} title="响应式模型" href="/concepts/reactivity" description="按属性建立依赖，理解对象、数组与 effect 的追踪方式。" />
   <Card icon={<BookOpen />} title="API 参考" href="/api" description="运行时 API、选项与类型签名。" />
-  <Card icon={<Download />} title="安装" href="/installation" description="安装 westate，开启构建 npm，并确认运行环境。" />
+  <Card icon={<Download />} title="安装" href="/installation" description="安装 xinhao，开启构建 npm，并确认运行环境。" />
 </Cards>
 
 ## 特性

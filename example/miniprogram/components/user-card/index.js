@@ -1,4 +1,4 @@
-const { selectState } = require('westate')
+const { selectState } = require('xinhao')
 const { userStore } = require('../../stores/user')
 
 Component({

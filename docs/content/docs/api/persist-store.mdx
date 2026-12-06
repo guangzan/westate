@@ -46,7 +46,7 @@ function persistStore<S extends object>(
 ```
 
 ```ts
-import { persistStore } from 'westate'
+import { persistStore } from 'xinhao'
 import { cart } from './stores/cart'
 
 const handle = await persistStore(cart, {
@@ -110,7 +110,7 @@ const handle = await persistStore(cart, {
 
 ## 存储格式
 
-- 存储值是固定结构 `{ __westate__: 1, v, d }`：`v` 是版本号，`d` 是数据。读取到的值不符合这个结构时按读取失败处理。
+- 存储值是固定结构 `{ __xinhao__: 1, v, d }`：`v` 是版本号，`d` 是数据。读取到的值不符合这个结构时按读取失败处理。
 - 普通 JSON 值原样保存。
 - `undefined`、`NaN`、`±Infinity`、`-0` 和 `Date` 使用标记对象保留，`Invalid Date` 也能往返。
 - `Map`、`Set`、类实例、函数、symbol、BigInt 会被拒绝并报告。

@@ -9,7 +9,7 @@ const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
 const npmDir = path.join(root, 'example/miniprogram/miniprogram_npm')
-const libDir = path.join(npmDir, 'westate')
+const libDir = path.join(npmDir, 'xinhao')
 const libEntry = path.join(libDir, 'index.js')
 const fs = require('node:fs')
 
@@ -40,27 +40,27 @@ function checkHostFallback() {
   vm.runInContext(libSource, context)
   vm.runInContext(
     `
-      const westate = module.exports
-      const store = westate.defineStore(() => {
-        const count = westate.signal(1)
+      const xinhao = module.exports
+      const store = xinhao.defineStore(() => {
+        const count = xinhao.signal(1)
         function setCount(value) {
           count.value = value
         }
         return { count, setCount }
       })
       store.setCount(2)
-      __westateFallback = westate.snapshot(store.$state).count === 2
+      __xinhaoFallback = xinhao.snapshot(store.$state).count === 2
     `,
     context,
   )
-  if (context.__westateFallback !== true) {
+  if (context.__xinhaoFallback !== true) {
     throw new Error('CJS host fallback failed without globalThis')
   }
 }
 
 const originalResolve = Module._resolveFilename
 Module._resolveFilename = function resolve(request, ...args) {
-  if (request === 'westate') return libEntry
+  if (request === 'xinhao') return libEntry
   if (request === 'alien-signals') {
     throw new Error('CJS bundle must not require alien-signals')
   }

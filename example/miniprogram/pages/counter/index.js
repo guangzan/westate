@@ -1,4 +1,4 @@
-const { selectState } = require('westate')
+const { selectState } = require('xinhao')
 const { counterStore } = require('../../stores/counter')
 
 // data 中显式声明要订阅的字段；action 直接引用 store 上的函数。

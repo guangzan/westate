@@ -17,7 +17,7 @@ export interface DefineConfigOptions {
   devMode?: boolean
 }
 
-const INSTALLED = Symbol.for('westate.installed')
+const INSTALLED = Symbol.for('xinhao.installed')
 
 type AnyConstructor = ((options: any) => unknown) & {
   [INSTALLED]?: boolean
@@ -47,7 +47,7 @@ function assertNoActionInData(data: unknown, target: 'page' | 'component'): void
   for (const key of Object.keys(data)) {
     if (isStoreAction((data as Record<string, unknown>)[key])) {
       throw new Error(
-        `[westate] Cannot declare store action "${key}" in ${target} data; reference it ${target === 'page' ? 'at the options top level' : 'inside `methods`'}.`,
+        `[xinhao] Cannot declare store action "${key}" in ${target} data; reference it ${target === 'page' ? 'at the options top level' : 'inside `methods`'}.`,
       )
     }
   }
@@ -68,7 +68,7 @@ function assertNoPropertyCollisions(
   for (const key of Object.keys(sources)) {
     if (Object.prototype.hasOwnProperty.call(properties, key)) {
       throw new Error(
-        `[westate] Cannot select data key "${key}": the component property already defines it.`,
+        `[xinhao] Cannot select data key "${key}": the component property already defines it.`,
       )
     }
   }
@@ -273,14 +273,14 @@ function assertOptions(
 ): asserts options is DefineConfigOptions {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError(
-      '[westate] defineConfig() requires an options object.',
+      '[xinhao] defineConfig() requires an options object.',
     )
   }
 
   for (const key of Object.keys(options)) {
     if (!OPTION_KEYS.has(key)) {
       throw new Error(
-        `[westate] Unknown defineConfig() option "${key}".`,
+        `[xinhao] Unknown defineConfig() option "${key}".`,
       )
     }
   }
@@ -289,20 +289,20 @@ function assertOptions(
     const value = (options as Record<string, unknown>)[key]
     if (value !== undefined && typeof value !== 'boolean') {
       throw new TypeError(
-        `[westate] defineConfig() option "${key}" must be a boolean.`,
+        `[xinhao] defineConfig() option "${key}" must be a boolean.`,
       )
     }
   }
 }
 
 /**
- * Configures westate and patches the global `Page` / `Component`
+ * Configures xinhao and patches the global `Page` / `Component`
  * constructors once, so pages and components can declare state and actions
  * inline:
  *
  * ```ts
  * // app.ts
- * import { defineConfig } from 'westate'
+ * import { defineConfig } from 'xinhao'
  * defineConfig({ devMode: true })
  *
  * // pages/counter/index.ts
@@ -342,12 +342,12 @@ export function defineConfig(options: DefineConfigOptions = {}): void {
   // never leaves the runtime half-configured.
   if (patchPage && typeof g.Page !== 'function') {
     throw new TypeError(
-      '[westate] defineConfig() requires the global Page constructor; pass patchPage: false to skip it.',
+      '[xinhao] defineConfig() requires the global Page constructor; pass patchPage: false to skip it.',
     )
   }
   if (patchComponent && typeof g.Component !== 'function') {
     throw new TypeError(
-      '[westate] defineConfig() requires the global Component constructor; pass patchComponent: false to skip it.',
+      '[xinhao] defineConfig() requires the global Component constructor; pass patchComponent: false to skip it.',
     )
   }
 

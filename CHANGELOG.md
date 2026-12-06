@@ -20,7 +20,7 @@
 - `defineStore(setup)` 创建 setup store：`signal()` 成为 state，`computed()` 成为只读 getter，普通函数成为 action。setup 同步执行一次，state 键集合在定义期冻结；action 不绑定 `this`，通过闭包访问状态。store、`$state` 和 getter 返回深层只读视图，外部写、嵌套写、`delete` 与数组 mutator 都抛 `TypeError`，修改 state 只能走 action；类型层用 `DeepReadonly` / `DeepWritable` 同步约束。
 - 状态原语采用 [Preact Signals](https://preactjs.com/guide/v10/signals/#api) 形状：`signal(initial?)` 用 `.value` 读写，并提供 `.peek()` / `.subscribe(fn)` / `valueOf()` / `toString()` / `toJSON()`；`computed(getter)` 用 `.value` 读取。深层对象/数组自动代理，按属性、数组索引与长度跟踪依赖。
 - 公开 `effect(fn)`、`batch(fn)`、`untracked(fn)`、`action(fn)` 以及 `ReadonlySignal<T>` / `EffectStop` 类型；action 内的多次写入自动合并为一次通知。
-- 所有运行时 API 与类型从单一入口 `westate` 导出：`defineStore`、`defineConfig`、`selectState`、`signal`、`computed`、`effect`、`batch`、`untracked`、`action`、`snapshot`、`bindData`、`persistStore`。
+- 所有运行时 API 与类型从单一入口 `xinhao` 导出：`defineStore`、`defineConfig`、`selectState`、`signal`、`computed`、`effect`、`batch`、`untracked`、`action`、`snapshot`、`bindData`、`persistStore`。
 - `snapshot(value)` 把响应式值转换为可传给 `setData` 的普通 JSON 结构；`bindData(target, sources)` 提供手动绑定，返回的 handle 只有 `dispose()`。
 
 ### 页面与组件接入
@@ -45,7 +45,7 @@
 - `persistStore(store, options)` 返回 `Promise<PersistHandle>`；支持整体保存 state、按 `paths` 保存，或 `selector` + `apply` 自定义读写。恢复是异步的，页面可以先用默认值渲染。`selector` 拿到只读视图，`apply` 拿到内部可写状态，是 action 之外唯一的写入口。
 - 默认 storage 优先使用 `wx.getStorage` / `wx.setStorage` / `wx.removeStorage`，回退到 `wx.*StorageSync`、`localStorage`，最后是内存；自定义 `PersistStorage` 的 `get` / `set` / `remove` 可以同步或异步返回。
 - 写入采用单队列 + latest-wins + `debounce`；`stop()` / `flush()` / `clear()` 都返回 `Promise<void>`，错误交给 `onError`。
-- 存储值使用固定结构 `{ __westate__: 1, v, d }`，结构不符的值按读取失败处理。`migrate` / `apply` 可以返回 Promise，`selector` 必须同步。
+- 存储值使用固定结构 `{ __xinhao__: 1, v, d }`，结构不符的值按读取失败处理。`migrate` / `apply` 可以返回 Promise，`selector` 必须同步。
 - 编码支持 `undefined`、`NaN`、`±Infinity`、`-0` 与 `Date`（含 `Invalid Date`）的往返；拒绝 `Map` / `Set` / 类实例 / 函数 / symbol / BigInt 等无法通过 `setData` 传输的值。
 - 恢复失败（读取异常、非法 JSON、路径无法写回、`migrate` / `apply` 抛错）会关闭自动写入并以默认状态继续，避免默认值覆盖可能仍可恢复的数据；`clear()` 成功后可重新开启写入。
 
@@ -55,7 +55,7 @@
 - 数组 mutator 返回值保持响应式；`delete list[i]`、`Object.defineProperty(list, i, ...)` 与 symbol 键都能正确跟踪。
 - 访问器 setter 通过代理调用，等值短路不会跳过 setter；getter 缓存会立即失效。
 - 宿主全局对象按 `globalThis` → `global` → `self` → `window` 回退，兼容未暴露 `globalThis` 的旧基础库。
-- 重复打包的 westate 副本共享 alien-signals 运行时与识别标记，跨副本创建的 store、`selectState()` 与 `bindData()` 可以互相识别。
+- 重复打包的 xinhao 副本共享 alien-signals 运行时与识别标记，跨副本创建的 store、`selectState()` 与 `bindData()` 可以互相识别。
 - `setData` 返回 rejected Promise 时按同步失败处理；多个在途请求乱序失败时保留最新值，`dispose()` 后忽略迟到的 rejection。
 - store 的属性描述符只对真实成员生效，未知键的 `hasOwnProperty` 为 `false`，`$state` 为非枚举属性。
 - persist 的路径恢复在 `batch()` 中执行；根键或中间段无法写回时按恢复失败处理，不使用 `undefined` 覆盖存储。

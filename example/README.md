@@ -1,4 +1,4 @@
-# westate 示例
+# xinhao 示例
 
 一个原生微信小程序示例，覆盖：
 
@@ -20,7 +20,7 @@ pnpm example:prepare
 然后把 **`example/` 目录** 用微信开发者工具打开（不是仓库根目录）。`example:prepare` 会把构建产物复制到：
 
 ```
-example/miniprogram/miniprogram_npm/westate/
+example/miniprogram/miniprogram_npm/xinhao/
 ```
 
 这是微信开发者工具「构建 npm」的等价物，因此无需再点击构建 npm。

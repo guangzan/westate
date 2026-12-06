@@ -1,8 +1,8 @@
 {
-  "name": "westate-example",
+  "name": "xinhao-example",
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "westate": "file:../.."
+    "xinhao": "file:../.."
   }
 }

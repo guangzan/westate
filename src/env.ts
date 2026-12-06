@@ -1,6 +1,6 @@
 import { getShared } from './shared'
 
-const PREFIX = '[westate]'
+const PREFIX = '[xinhao]'
 
 /** Whether development-only warnings are enabled. Default `false`. */
 export function isDevMode(): boolean {

@@ -1,5 +1,5 @@
 {
-  "description": "westate demo",
+  "description": "xinhao demo",
   "packOptions": {
     "ignore": []
   },
@@ -16,6 +16,6 @@
   "compileType": "miniprogram",
   "libVersion": "3.7.12",
   "appid": "touristappid",
-  "projectname": "westate-example",
+  "projectname": "xinhao-example",
   "miniprogramRoot": "miniprogram/"
 }

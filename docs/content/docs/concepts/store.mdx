@@ -53,7 +53,7 @@ action 调用期间自动 `batch()` 和 `untracked()`，不绑定 `this`。包�
 在回调内缓存初始值，并返回自定义 action：
 
 ```ts
-import { defineStore, signal, snapshot } from 'westate'
+import { defineStore, signal, snapshot } from 'xinhao'
 
 const initial = {
   name: 'Ada',
@@ -78,7 +78,7 @@ export const user = defineStore(() => {
 用 `effect()` 读取具体字段或 `$state`：
 
 ```ts
-import { effect, snapshot } from 'westate'
+import { effect, snapshot } from 'xinhao'
 
 const stop = effect(() => {
   const items = snapshot(cart.items)

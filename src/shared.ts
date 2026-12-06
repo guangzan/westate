@@ -67,14 +67,14 @@ export interface SharedState {
   taskScheduled: boolean
   devMode: boolean
   /**
-   * Reactive runtime shared between duplicate copies of westate. Signal and
+   * Reactive runtime shared between duplicate copies of xinhao. Signal and
    * effect functions carry the backend's module-local dependency graph, so
    * sharing only the node maps is not enough.
    */
   reactiveCore?: ReactiveCore
 }
 
-const KEY = Symbol.for('westate.shared.v1')
+const KEY = Symbol.for('xinhao.shared.v1')
 
 let cachedHost: Record<PropertyKey, unknown> | undefined
 let localShared: SharedState | undefined
@@ -147,7 +147,7 @@ export function getShared(): SharedState {
 }
 
 /**
- * Returns the one reactive runtime shared by every westate copy on this host.
+ * Returns the one reactive runtime shared by every xinhao copy on this host.
  * `fallback` is only installed by the first copy to initialise.
  */
 export function getReactiveCore(fallback: ReactiveCore): ReactiveCore {
