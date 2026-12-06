@@ -1,0 +1,96 @@
+---
+title: Store 与只读状态
+description: defineStore 的 state、getter、action 与 $state 只读视图。
+---
+
+`defineStore()` 在模块顶层调用一次，得到单例 store。传入的回调同步执行一次，返回值决定 store 的成员。
+
+## 回调返回值
+
+| 回调返回值 | 成为 | 规则 |
+| --- | --- | --- |
+| `signal(...)` | state | 读取和写入自动解包；普通对象和数组转为响应式代理 |
+| `computed(...)` | getter | 只读，惰性缓存 |
+| 普通函数 | action | 保留原签名，调用时自动批处理 |
+| 其他值 | 定义期错误 | 抛 `TypeError`，类型层也会报错 |
+
+顶层键不能以 `$` 开头，不能是 `__proto__`、`constructor`、`prototype`，不能为空字符串，不能包含 `.`、`[`、`]`，也不能使用 symbol 键。state 键集合在定义期冻结。写入未知键、`delete` 或 `Object.defineProperty` 都会抛 `TypeError`。
+
+## Store 成员
+
+| 成员 | 类型 | 说明 |
+| --- | --- | --- |
+| `store.<stateKey>` | 解包值，深层只读 | 读取对应信号；对象和数组返回只读视图 |
+| `store.<getter>` | 解包值，深层只读 | 赋值抛 `TypeError` |
+| `store.<action>` | 原函数类型 | 自动批处理，不绑定 `this` |
+| `store.$state` | 仅含 state 键的对象 | 深层只读视图 |
+
+## $state 只读视图
+
+```ts
+const plain = snapshot(store.$state)  // 读取状态快照
+store.$state.count = 4                // TypeError
+```
+
+- `$state` 是深层只读视图，只包含 state 键。读取仍然是响应式的，变化会通知 effect。
+- 修改 state 只能通过 action。写 store 字段、写 `$state`、写嵌套属性、调用数组的 `push` / `splice` / `sort`，都会抛 `TypeError`。类型层同步标记为 `readonly`。
+- `$state` 在 store 上是不可枚举属性，`Object.keys(store)` 不会包含它。
+- `Object.keys(store)` 枚举 state、getter 和 action。`Reflect.ownKeys(store)` 还能看到 `$state`。
+
+## 只读范围
+
+只读约束覆盖被代理的状态图，也就是普通对象和数组。store state 应当保持 JSON-like 数据。
+
+- `Date` 作为值参与快照和持久化，但按引用返回。`setTime()` 这类原地修改不会被追踪，也不会触发页面更新。需要变化时在 action 中写入一个新实例。
+- `Map`、`Set` 和类实例不参与响应式，也不能 `snapshot()` 或持久化。
+- `Object.freeze()` 拦不住 `Date`、`Map` 和类实例的内部状态，所以库不通过冻结来兜底，而是用数据形状约束。
+- 持久化恢复使用内部可写状态，不走外部只读视图。
+
+action 调用期间自动 `batch()` 和 `untracked()`，不绑定 `this`。包装函数按名称缓存，所以 `store.increment === store.increment`。页面和组件的注册逻辑依赖这个缓存来识别 store action。
+
+## 重置状态
+
+在回调内缓存初始值，并返回自定义 action：
+
+```ts
+import { defineStore, signal, snapshot } from 'westate'
+
+const initial = {
+  name: 'Ada',
+  address: { city: 'London' },
+}
+
+export const user = defineStore(() => {
+  const profile = signal(snapshot(initial))
+
+  function reset() {
+    profile.value = snapshot(initial)
+  }
+
+  return { profile, reset }
+})
+```
+
+浅层对象可以直接展开。存在嵌套对象或数组时使用 `snapshot(initial)`，避免复用已经被代理的同一份对象。
+
+## 监听状态
+
+用 `effect()` 读取具体字段或 `$state`：
+
+```ts
+import { effect, snapshot } from 'westate'
+
+const stop = effect(() => {
+  const items = snapshot(cart.items)
+  updateBadge(items.length)
+})
+
+stop()
+```
+
+- `effect` 立即执行一次，之后依赖变化时重跑。
+- 只读取需要的字段比快照整个 `$state` 更省。
+- effect 内的异常会被捕获并交给 `console.error`，不会抛给触发写入的调用方。
+- 不要在 effect 内写同一个 store 的状态。状态归一化逻辑应放进 action，或由调用方异步调度。
+
+`defineStore()` 的完整签名见 [defineStore API](/api/define-store)，effect 的停止与清理规则见 [effects API](/api/effects)。

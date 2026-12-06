@@ -1,0 +1,18 @@
+---
+title: 接入规则
+description: selectState、action、字段名与生命周期的约束清单。
+---
+
+以下规则同时适用于页面和组件。字段位置、字段名或 action 放置不合法时，错误在注册阶段抛出。
+
+- `selectState()` 只能放在 `data` 的顶层。嵌套在对象或数组里会在注册阶段抛 `TypeError`。
+- 字段名由你决定，可以和 store 的键不同名。派生表达式直接写进回调。
+- `data` 中的值是只读快照。修改状态请调用 action，写 `this.data.count` 只会改页面数据，下一次更新会覆盖它。
+- 每个 action 显式列出。WXML 事件会把 `event` 作为第一个参数，需要具体参数时用页面方法包一层。
+- 只订阅声明过的字段。未声明的 store 字段变化不会触发 `setData`。
+- 绑定在 `onHide` 期间保持，在 `onUnload` 或 `detached` 时自动释放。
+- 组件的 `data` 字段不能与同名 `properties` 冲突。
+- store action 不能放进 `data`，不能使用框架保留名，例如生命周期钩子、`data`、`methods`、`properties`、`setData`。
+- `defineConfig()` 缺失或补丁被关闭时，未消费的 `selectState()` 标记会在微任务中通过 `console.error` 报告。
+
+字段名还有额外限制。不能为空字符串，不能是 `__proto__`、`constructor`、`prototype`，不能包含 `.`、`[`、`]`。字段集合在注册时冻结。

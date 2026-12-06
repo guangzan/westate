@@ -1,0 +1,41 @@
+---
+title: snapshot
+description: 把响应式值复制成可 setData 的普通结构。
+---
+
+`snapshot()` 深度复制状态，返回可以交给 `setData` 或 `JSON.stringify` 的普通结构。
+
+```ts
+function snapshot<T>(value: T): T
+```
+
+- 普通对象和数组递归复制。
+- `Date` 复制为新的 `Date` 实例。
+- 读取响应式代理时建立依赖，所以在 effect 内使用会自动订阅访问到的字段。
+- 函数、symbol、BigInt、循环引用、`Map`、`Set`、类实例会抛 `TypeError`。
+- `undefined`、`NaN`、`±Infinity`、`-0` 可以正常复制。
+
+## 重置状态
+
+用 `snapshot()` 深拷贝初始值后写回，避免复用已经被代理的对象。
+
+```ts
+import { defineStore, signal, snapshot } from 'westate'
+
+const initial = {
+  name: 'Ada',
+  address: { city: 'London' },
+}
+
+export const user = defineStore(() => {
+  const profile = signal(snapshot(initial))
+
+  function reset() {
+    profile.value = snapshot(initial)
+  }
+
+  return { profile, reset }
+})
+```
+
+浅层对象可以直接展开。存在嵌套对象或数组时使用 `snapshot(initial)`，避免复用已经被代理的同一份对象。

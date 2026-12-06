@@ -1,0 +1,46 @@
+---
+title: defineConfig
+description: 包装全局 Page / Component，应用接入配置。
+---
+
+`defineConfig()` 包装全局 `Page` 和 `Component`，让它们消费 `selectState()` 创建的标记。在应用启动时调用一次。
+
+```ts
+interface DefineConfigOptions {
+  patchPage?: boolean
+  patchComponent?: boolean
+  devMode?: boolean
+}
+
+function defineConfig(options?: DefineConfigOptions): void
+```
+
+```ts
+// app.ts
+import { defineConfig } from 'westate'
+
+defineConfig()
+```
+
+<Callout type="warn">
+在任何页面或组件注册之前调用，通常放在 `app.ts` 顶层。`defineConfig()` 会替换全局 `Page` 和 `Component`。项目里还有其他包装器时注意调用顺序。
+</Callout>
+
+## 选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `patchPage` | `true` | 包装全局 `Page` |
+| `patchComponent` | `true` | 包装全局 `Component` |
+| `devMode` | `false` | 输出开发期告警 |
+
+## 行为
+
+- 只处理含 `selectState()` 标记的 `data`。没有标记的 options 对象按同一引用透传。
+- 含标记的 options 会包装页面 `onLoad` / `onUnload`，以及组件 `attached` / `detached`。
+- 每次调用都应用当前配置。省略的字段回到默认值，`devMode` 以最后一次调用为准。
+- 构造器补丁幂等。把 `patchPage` 或 `patchComponent` 设为 `false` 只跳过新补丁，不会撤销已有补丁。
+- 补丁前先校验所有启用目标。全局构造器缺失或不是函数时抛错，且不产生部分补丁。
+- 两个补丁都关闭时只应用 `devMode`，不要求全局构造器存在。
+- 未知选项、非布尔值直接抛错。
+- 如果 patched 构造器没有消费本轮的 `selectState()` 标记，微任务检查会报告错误。

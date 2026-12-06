@@ -1,0 +1,47 @@
+---
+title: defineStore
+description: 用 setup 回调创建单例 store。
+---
+
+在模块顶层调用 `defineStore()`，得到单例 store。传入的回调同步执行一次，返回值必须是普通对象。
+
+```ts
+function defineStore<T extends object>(create: () => T): Store<T>
+```
+
+## 回调返回值
+
+| 回调返回值 | 成为 | 规则 |
+| --- | --- | --- |
+| `signal(...)` | state | 读取和写入自动解包；普通对象和数组转为响应式代理 |
+| `computed(...)` | getter | 只读，惰性缓存 |
+| 普通函数 | action | 保留原签名，调用时自动批处理 |
+| 其他值 | 定义期错误 | 抛 `TypeError`，类型层也会报错 |
+
+## 顶层键限制
+
+- 不能以 `$` 开头。
+- 不能是 `__proto__`、`constructor`、`prototype`。
+- 不能为空字符串，不能包含 `.`、`[`、`]`。
+- 不能使用 symbol 键。
+
+state 键集合在定义期冻结。写入未知键、`delete` 或 `Object.defineProperty` 都会抛 `TypeError`。
+
+## 示例
+
+```ts
+import { computed, defineStore, signal } from 'westate'
+
+export const counter = defineStore(() => {
+  const count = signal(0)
+  const double = computed(() => count.value * 2)
+
+  function increment(step = 1) {
+    count.value = count.value + step
+  }
+
+  return { count, double, increment }
+})
+```
+
+store 的成员、`$state` 的只读约束和重置状态见 [store](/concepts/store)。

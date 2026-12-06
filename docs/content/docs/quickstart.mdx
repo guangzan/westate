@@ -1,0 +1,123 @@
+---
+title: 快速开始
+description: 从 defineConfig 到 store、页面与组件，完成第一次接入。
+---
+
+下面四步完成第一次接入。`defineConfig()` 必须在任何页面或组件注册之前调用，通常放在 `app.ts` 顶层。
+
+## 1. 配置一次
+
+```ts
+// app.ts
+import { defineConfig } from 'westate'
+
+defineConfig()
+```
+
+`defineConfig()` 包装全局 `Page` 和 `Component`，让它们消费 `selectState()` 创建的标记。请在任何页面或组件注册之前调用。
+
+开发期需要告警时传入 `devMode: true`。默认关闭。
+
+## 2. 定义 store
+
+```ts
+// stores/counter.ts
+import { computed, defineStore, signal } from 'westate'
+
+export const counter = defineStore(() => {
+  const count = signal(0)
+  const history = signal<number[]>([])
+  const user = signal({ name: 'Ada' })
+
+  const double = computed(() => count.value * 2)
+  const greeting = computed(() => `Hello ${user.value.name}`)
+  const canUndo = computed(() => history.value.length > 0)
+
+  function increment(step = 1) {
+    count.value = count.value + step
+    history.value.push(count.value)
+  }
+
+  function rename(name: string) {
+    user.value.name = name
+  }
+
+  function undo() {
+    history.value.pop()
+    count.value = history.value[history.value.length - 1] ?? 0
+  }
+
+  return {
+    count,
+    history,
+    user,
+    double,
+    greeting,
+    canUndo,
+    increment,
+    rename,
+    undo,
+  }
+})
+```
+
+传给 `defineStore()` 的回调同步执行一次。它返回的对象中，`signal()` 成为 state，`computed()` 成为只读 getter，普通函数成为 action。action 通过闭包访问状态，不绑定 `this`。
+
+store 对外暴露的 state 是深层只读视图。页面、组件和其他 store 只能读取，修改一律通过 action。
+
+## 3. 绑定页面
+
+```ts
+// pages/counter/index.ts
+import { selectState } from 'westate'
+import { counter } from '../../stores/counter'
+
+Page({
+  data: {
+    title: 'Counter',
+    count: selectState(() => counter.count),
+    double: selectState(() => counter.double),
+  },
+  increment: counter.increment,
+  onLoad() {
+    this.increment(2)
+  },
+  onIncrement() {
+    this.increment(1)
+  },
+})
+```
+
+```xml
+<view>{{title}}：{{count}}（double = {{double}}）</view>
+<button bindtap="onIncrement">+1</button>
+```
+
+页面注册时，每个 `selectState()` 标记被替换为当前值的快照。页面 `onLoad` 之后建立绑定，`onUnload` 时释放。
+
+## 4. 绑定组件
+
+```ts
+// components/user-card/index.ts
+import { selectState } from 'westate'
+import { counter } from '../../stores/counter'
+
+Component({
+  properties: {
+    compact: { type: Boolean, value: false },
+  },
+  data: {
+    count: selectState(() => counter.count),
+  },
+  methods: {
+    increment: counter.increment,
+    onFollow() {
+      this.increment()
+    },
+  },
+})
+```
+
+页面把 action 放在 options 顶层。组件把 action 放在 `methods`，放在顶层会在注册时抛错。
+
+完整的约束清单见 [接入规则](/integration)。

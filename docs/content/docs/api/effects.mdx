@@ -1,0 +1,69 @@
+---
+title: effect 与调度
+description: effect、batch、untracked 与 action。
+---
+
+`effect()` 订阅信号并运行副作用。`batch()`、`untracked()` 和 `action()` 控制写入如何通知。
+
+## effect(fn)
+
+```ts
+type EffectStop = () => void
+
+function effect(fn: () => void | (() => void)): EffectStop
+```
+
+```ts
+const stop = effect(() => {
+  console.log(count.value)
+  return () => {
+    // 下一次运行前或停止时执行
+  }
+})
+
+stop()
+```
+
+- 立即执行一次，之后 `fn` 读取过的信号变化时重跑。
+- `fn` 可以返回清理函数。清理函数在下一次运行前和停止时调用。
+- `fn` 抛出的异常交给 `console.error`，不会打断其他 effect。
+- `stop()` 可以重复调用。
+
+<Callout type="warn">
+不要在 effect 内写同一个 store 的状态。状态归一化逻辑应放进 action，或由调用方异步调度。
+</Callout>
+
+## batch(fn)
+
+```ts
+function batch<T>(fn: () => T): T
+```
+
+合并 `fn` 内的多次写入。effect 在最外层 batch 结束时刷新一次。返回 `fn` 的返回值。
+
+## untracked(fn)
+
+```ts
+function untracked<T>(fn: () => T): T
+```
+
+运行 `fn`，但不把其中的信号读取计入当前 effect。
+
+## action(fn)
+
+```ts
+function action<F extends (...args: any[]) => any>(fn: F): F
+```
+
+返回包装后的函数：
+
+- 调用时自动 `batch()` 和 `untracked()`。
+- 参数与 `this` 原样透传。
+- `defineStore` 返回的 action 已经自动包装，不需要再调用 `action()`。store action 的 `this` 固定为 `undefined`。
+
+```ts
+const increment = action((step: number) => {
+  count.value += step
+  count.value += step
+})
+```

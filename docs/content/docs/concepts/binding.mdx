@@ -1,0 +1,59 @@
+---
+title: 绑定与 setData
+description: 从 effect 到 snapshot、diff 与最小 setData 的完整链路。
+---
+
+`selectState()` 把状态字段声明成 `data` 的一个键。注册时读取一次生成初始快照，绑定建立后每个字段对应一个 effect，值变化时才发送给页面。
+
+## 从 effect 到 setData
+
+1. 每个 `selectState()` 字段对应一个 effect。
+2. effect 重新读取注册时保存的 reader，自动收集依赖。
+3. 对字段值做 `snapshot()`，与 `lastSent` 比较。
+4. 只有变化才进入待发送队列。同一 tick 的多次变化在微任务中合并。
+5. 发送前递归 diff。对象按子路径发送，数组少量变化按索引发送，长度变化或大部分元素变化时整体替换。
+6. `setData` 抛错或返回 rejected Promise 时，把涉及的键标记为未知基线，下一次 flush 发送完整值。
+
+`lastSent` 表示「页面当前应持有的数据」，与 store 快照相互独立。`snapshot` 在 effect 内遍历响应式代理，因此会订阅访问到的所有字段。
+
+只把渲染用到的字段写进 `selectState()`。未声明的字段不产生 effect、快照或 `setData`。
+
+## diff 策略
+
+| 变化 | 发送内容 |
+| --- | --- |
+| 基本类型 | 该路径的新值 |
+| 两个 `Date`，时间相同 | 跳过 |
+| 普通对象，键集合相同 | 递归比较子路径 |
+| 普通对象，键被删除或出现非法键字符 | 整体替换 |
+| 数组，长度变化 | 整体替换 |
+| 数组，长度相同，变化数不超过 `max(4, 30%)` | 逐个索引发送 |
+| 数组，变化数超过阈值 | 整体替换 |
+| 基线未知或为 `undefined` | 整体发送该字段 |
+
+库不预估或拆分 `setData` 体积。体积上限由小程序运行时执行。
+
+## 生命周期
+
+页面由 `defineConfig()` 包装生命周期。`onLoad` 顺序：
+
+1. 用户 `onLoad`。
+2. 建立绑定。
+
+即使用户 `onLoad` 抛错，`finally` 也会建立绑定，确保 `onUnload` 能释放 effect。`onUnload` 先释放绑定，再调用用户 `onUnload`。
+
+组件绑定建立在 `attached`，释放于 `detached`。支持 `lifetimes` 和顶层钩子两种写法：
+
+- `lifetimes.attached` / `lifetimes.detached` 存在时优先包装它们。
+- 只有顶层 `attached` / `detached` 时包装顶层钩子。
+- 两者都没有时自动补充 `lifetimes`。
+- 两种写法同时存在时，`lifetimes` 优先，顶层钩子保留在原地。
+- 同一个实例重复 `attached` 不会重复绑定。
+
+没有 `selectState()` 标记的 options 对象原样透传，不增加生命周期包装。
+
+## 动态字段
+
+`selectState()` 的读取函数在注册时求值，拿不到页面或组件实例。需要实例属性参与选择时使用 `bindData()`。组件 `properties` 本身不是响应式来源，属性变化后要先 `dispose()` 当前绑定，再按新值重新绑定。
+
+`selectState()` 的字段规则见 [selectState API](/api/select-state)，手动绑定的参数见 [bindData API](/api/bind-data)。

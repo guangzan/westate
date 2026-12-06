@@ -1,0 +1,126 @@
+---
+title: persistStore
+description: 异步持久化、路径选择与版本迁移。
+---
+
+`persistStore()` 把 store state 的选定部分保存到存储，并在启动时恢复。函数返回 Promise，解析为 `PersistHandle`。
+
+```ts
+interface PersistStorage {
+  get(key: string): MaybePromise<string | null | undefined>
+  set(key: string, value: string): MaybePromise<void>
+  remove?(key: string): MaybePromise<void>
+}
+
+type PersistState<S> = S extends { $state: infer State } ? State : S
+
+interface PersistOptions<S extends object> {
+  key: string
+  storage?: PersistStorage
+  paths?: readonly string[]
+  selector?: (state: DeepReadonly<PersistState<S>>) => unknown
+  apply?: (
+    state: DeepWritable<PersistState<S>>,
+    saved: unknown,
+  ) => MaybePromise<void>
+  debounce?: number
+  version?: number
+  migrate?: (
+    saved: unknown,
+    version: number | undefined,
+  ) => MaybePromise<unknown>
+  onError?: (error: unknown) => void
+}
+
+interface PersistHandle {
+  readonly restored: boolean
+  stop(): Promise<void>
+  flush(): Promise<void>
+  clear(): Promise<void>
+}
+
+function persistStore<S extends object>(
+  store: S,
+  options: PersistOptions<S>,
+): Promise<PersistHandle>
+```
+
+```ts
+import { persistStore } from 'westate'
+import { cart } from './stores/cart'
+
+const handle = await persistStore(cart, {
+  key: 'shop/cart',
+  paths: ['items', 'coupon'],
+  debounce: 200,
+  version: 2,
+  migrate(saved, fromVersion) {
+    if (fromVersion === 1) {
+      return { ...(saved as object), coupon: null }
+    }
+    return saved
+  },
+})
+```
+
+## 选项
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| `key` | 必填 | 存储键，建议加命名空间 |
+| `storage` | 见下文 | 自定义存储适配器 |
+| `paths` | 无 | 只保存这些路径的值 |
+| `selector` | 无 | 自定义读取函数，必须同步，且必须同时提供 `apply` |
+| `apply` | 无 | 自定义恢复函数 |
+| `debounce` | `100` | 写入防抖，单位毫秒 |
+| `version` | `1` | 写入存储的版本号 |
+| `migrate` | 无 | 恢复前转换旧结构 |
+| `onError` | `console.error` | 接收持久化错误 |
+
+<Callout type="warn">
+`selector` 必须同步返回。返回 Promise 会报告错误并跳过本次写入。使用 `selector` 时必须提供 `apply`，否则 `persistStore()` 直接抛 `TypeError`。
+</Callout>
+
+## PersistHandle
+
+| 成员 | 说明 |
+| --- | --- |
+| `restored` | 是否成功读取并恢复，或没有已保存数据 |
+| `flush()` | 立即写入最新快照 |
+| `stop()` | 停止订阅并写入最后一次 |
+| `clear()` | 删除已保存值，并在恢复失败后重新允许写入 |
+
+## 恢复与写入规则
+
+- `persistStore()` 是异步函数。恢复完成前页面可以先用默认值渲染，恢复完成后通过响应式更新。必须在首屏使用恢复值时，在进入页面前 `await`。
+- 恢复发生在建立订阅之前，恢复后的状态是写入基线。
+- 默认存储优先使用 `wx.getStorage` / `wx.setStorage`，可用时也使用 `wx.removeStorage`；否则回退到 `wx.*StorageSync`、`localStorage`，最后是内存。
+- `PersistStorage` 的 `get`、`set`、`remove` 可以同步返回，也可以返回 Promise。
+- 未设置 `paths` 和 `selector` 时保存整棵 `$state`。
+- `paths` 保存为 `{ [path]: value }`。路径使用 `user.name`、`todos[0].title` 这类写法。
+- `paths` 的根键必须在当前 state 中存在。恢复时中间段必须已经存在，缺失叶子字段可以写回。路径无法写回时整次恢复失败，已写入的路径会回滚。
+- `selector` 的优先级高于 `paths`。它必须同步返回，返回 Promise 会报告错误并跳过本次写入。使用 `selector` 时必须提供 `apply`，否则 `persistStore()` 直接抛 `TypeError`。
+- `selector` 和 `apply` 只接收 state，不包含 action。`selector` 拿到深层只读视图。
+- 提供 `apply` 时由它接管恢复，`paths` 的自动恢复不执行。`apply` 是 action 之外唯一允许写 state 的入口，参数是可写状态，只用于写回已保存的数据。
+- 默认恢复只写回当前 state 中已有的键。已保存数据里多余的键会被忽略，开发模式会提示。需要改变结构时用 `migrate` 映射到当前键。
+- 写入使用单队列 + latest-wins。同一时间只有一个 `set` 在途，期间只保留最新快照。写入失败会保留待写值，下一次 `flush()` 或状态变化时重试。
+- `stop()` 先停止订阅，再写入最新值。`clear()` 取消未开始的写入，等待在途写入完成，再删除已保存值。
+- 三个 handle 方法都返回 `Promise<void>`，错误走 `onError`，不会 reject。
+- 恢复失败会关闭自动写入，避免默认值覆盖已保存数据。`restored` 返回 `false`。`clear()` 成功后重新允许写入。如果失败原因是 `paths` 配置本身无效，`clear()` 会重新校验并继续保持关闭。
+
+## 存储格式
+
+- 存储值是固定结构 `{ __westate__: 1, v, d }`：`v` 是版本号，`d` 是数据。读取到的值不符合这个结构时按读取失败处理。
+- 普通 JSON 值原样保存。
+- `undefined`、`NaN`、`±Infinity`、`-0` 和 `Date` 使用标记对象保留，`Invalid Date` 也能往返。
+- `Map`、`Set`、类实例、函数、symbol、BigInt 会被拒绝并报告。
+
+## 切后台时 flush
+
+建议在小程序切后台时主动 flush：
+
+```ts
+wx.onAppHide(() => {
+  void handle.flush()
+})
+```

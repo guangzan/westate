@@ -1,0 +1,48 @@
+---
+title: 大列表与动态行
+description: 收窄快照或将行拆成组件，避免大数组整体拷贝。
+---
+
+绑定层是字段级，不是行级。整份数组绑定到一个字段时，每次变化都会对整份数组做 `snapshot()`。列表变大后，用下面两种方式缩小拷贝范围。
+
+## 在读取函数里收窄数据
+
+只渲染部分字段时，在 `selectState()` 回调里映射出需要的字段。
+
+```ts
+data: {
+  rows: selectState(() =>
+    rowsStore.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+    })),
+  ),
+}
+```
+
+这会让快照更小，但每次变化都会重建数组。适合行数可控、字段裁剪收益明显的场景。
+
+## 把行拆成组件
+
+另一种做法是每行一个组件，每个组件只绑定自己的行。组件用 `bindData()` 按实例属性选择数据。
+
+```ts
+import { bindData } from 'westate'
+import { rowsStore } from '../../stores/rows'
+
+Component({
+  properties: { id: String },
+  lifetimes: {
+    attached() {
+      this.rowBinding = bindData(this, {
+        row: () => rowsStore.byId[this.properties.id],
+      })
+    },
+    detached() {
+      this.rowBinding.dispose()
+    },
+  },
+})
+```
+
+`selectState()` 的读取函数在注册时求值，拿不到组件实例，所以按 `properties.id` 选择行要用 `bindData()`。`properties` 本身不是响应式来源：`id` 变化后需要先 `dispose()` 当前绑定，再按新值重新绑定。

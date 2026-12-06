@@ -1,0 +1,35 @@
+---
+title: selectState
+description: 在 data 顶层声明响应式字段。
+---
+
+`selectState()` 在 `data` 顶层声明一个响应式字段。注册时读取一次 `read()` 生成初始快照，绑定建立后只有值变化才发送 `setData`。
+
+```ts
+function selectState<T>(read: () => T): T
+```
+
+```ts
+Page({
+  data: {
+    title: 'Counter',
+    count: selectState(() => counter.count),
+    double: selectState(() => counter.double),
+    label: selectState(() => `${counter.user.name}`),
+  },
+  increment: counter.increment,
+  rename: counter.rename,
+})
+```
+
+## 行为
+
+- 注册时读取一次 `read()`，用 `snapshot()` 生成初始 `data`。
+- 绑定建立后，每个字段一个 effect。effect 重新读取 `read()`，对值做快照，再与页面已收到的值比较。
+- 只有值变化才进入待发送队列。同一 tick 的多次变化在微任务中合并。
+- `data` 字段是只读快照。写 `this.data.count` 不会写回 store。
+- 读取函数在注册时求值，拿不到页面或组件实例。需要实例属性参与选择时使用 [bindData](/api/bind-data)。
+- 函数、`Map`、`Set`、类实例和循环引用无法 `snapshot()`。初始快照失败时字段为 `undefined` 并报告错误。绑定期间持续失败只报告一次。
+- `selectState()` 只能用于 `data` 顶层。嵌套标记会在注册阶段抛 `TypeError`。
+- 字段名不能为空字符串，不能是 `__proto__`、`constructor`、`prototype`，不能包含 `.`、`[`、`]`。
+- 组件中，`selectState()` 的字段名不能与 `properties` 重名。

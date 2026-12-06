@@ -1,0 +1,69 @@
+---
+title: signal 与 computed
+description: 创建可写信号与只读派生值。
+---
+
+`signal()` 创建可写状态单元，`computed()` 从信号派生只读值。两者都在 `defineStore()` 的回调中使用。
+
+## signal(initial?)
+
+```ts
+interface ReadonlySignal<T> {
+  readonly value: T
+  peek(): T
+  subscribe(fn: (value: T) => void): () => void
+  valueOf(): T
+  toString(): string
+  toJSON(): T
+  readonly brand: string
+}
+
+interface Signal<T> extends ReadonlySignal<T> {
+  value: T
+}
+
+function signal<T>(): Signal<T | undefined>
+function signal<T>(initialValue: T): Signal<T>
+```
+
+```ts
+const count = signal(0)
+count.value            // 读
+count.value = 2        // 写
+count.peek()           // 读，不建立依赖
+
+const user = signal({ name: 'Ada' })
+user.value.name = 'Grace'
+```
+
+- 普通对象和数组在创建和每次写入时转为响应式代理。
+- `Date`、`Map`、`Set`、类实例原样保存。它们可以放进信号，但不能通过 `snapshot()`、`setData` 或 `persistStore()` 传输。
+- 冻结的普通对象和数组按 raw 值读取，不做深层追踪。需要深层响应式时保持对象可变。
+- 写入与当前值 `Object.is` 相等时跳过，不触发 effect。
+- `-0` 和 `0` 会被区分。
+- `subscribe(fn)` 立即用当前值调用一次，之后每次变化再调用。返回停止函数。订阅回调的异常会被报告，不影响其他订阅者。
+
+## ReadonlySignal 的公共成员
+
+| 成员 | 说明 |
+| --- | --- |
+| `.value` | 当前值；在 effect 内读取会建立依赖 |
+| `.peek()` | 当前值，不建立依赖 |
+| `.subscribe(fn)` | 立即调用并订阅变化，返回停止函数 |
+| `.valueOf()` / `.toString()` / `.toJSON()` | 解包为当前值 |
+| `.brand` | `'Signal'` 或 `'Computed'` |
+
+`defineStore()` 依据 `.brand` 判断回调返回值是 state、getter 还是 action。
+
+## computed(getter)
+
+```ts
+function computed<T>(
+  getter: (previousValue?: T) => T,
+): Computed<T>
+```
+
+- 惰性、缓存、只读。赋值 `.value` 在类型层被拒绝。
+- getter 可选接收上一次的计算结果。
+- `Computed<T>` 也实现 `ReadonlySignal<T>`，可以调用 `.peek()` 和 `.subscribe()`。
+- 不要把 `computed()` 的返回值包进普通函数再返回。品牌会丢失，`defineStore` 会把它当成 action。

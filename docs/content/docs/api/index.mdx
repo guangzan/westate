@@ -1,0 +1,37 @@
+---
+title: API 总览
+description: 运行时 API、导入方式与选择指南。
+---
+
+运行时 API 与类型都从 `westate` 导入。运行时值使用具名导入，类型使用 `import type`。
+
+## 运行时 API
+
+| 运行时 API | 用途 |
+| --- | --- |
+| `defineConfig(options?)` | 包装全局 `Page` / `Component`，应用全局配置 |
+| `defineStore(create)` | 创建 store |
+| `selectState(read)` | 在 `data` 顶层声明一个响应式字段 |
+| `signal(initial?)` | 创建可写信号 |
+| `computed(getter)` | 创建只读派生值 |
+| `effect(fn)` | 运行副作用并订阅依赖 |
+| `batch(fn)` | 合并多次写入 |
+| `untracked(fn)` | 运行时不建立依赖 |
+| `action(fn)` | 包装函数为 batched 且 untracked |
+| `snapshot(value)` | 深拷贝为普通结构 |
+| `bindData(instance, sources)` | 手动绑定任意读取函数 |
+| `persistStore(store, options)` | 持久化 store |
+
+## 该用哪个
+
+| 任务 | 页面 |
+| --- | --- |
+| 接入应用，包装 `Page` / `Component` | [defineConfig](/api/define-config) |
+| 创建单例 store | [defineStore](/api/define-store) |
+| 在页面或组件声明订阅字段 | [selectState](/api/select-state) |
+| 创建可写状态与派生值 | [signal 与 computed](/api/signals) |
+| 运行副作用或合并写入 | [effect 与调度](/api/effects) |
+| 取得可交给 `setData` 的普通结构 | [snapshot](/api/snapshot) |
+| 用实例属性或自定义宿主绑定 | [bindData](/api/bind-data) |
+| 保存与恢复状态 | [persistStore](/api/persist-store) |
+| 查看导出类型 | [类型](/api/types) |

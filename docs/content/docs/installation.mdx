@@ -1,0 +1,26 @@
+---
+title: 安装
+description: 安装 westate，开启构建 npm，并确认运行环境。
+---
+
+westate 通过 npm 包发布。安装后要在小程序开发者工具中构建 npm，页面和组件才能解析到运行时与类型。
+
+## 安装
+
+```bash
+npm install westate
+# 或
+pnpm add westate
+```
+
+安装后在小程序开发者工具中执行 **工具 → 构建 npm**。
+
+## 运行环境
+
+<Callout type="warn" title="需要原生 Proxy">
+  微信基础库需要支持原生 `Proxy`。westate 用它建立响应式代理，确认目标基础库支持后再接入。
+</Callout>
+
+- 产物为 ESM + CJS，入口是 `dist/index.mjs` 和 `dist/index.cjs`，目标 ES2018。
+- 两种格式都内联 alien-signals，产物自包含，不依赖框架。
+- 提供完整 `.d.ts`。TypeScript 项目使用 `miniprogram-api-typings` 获得 `Page` / `Component` 的类型推导。

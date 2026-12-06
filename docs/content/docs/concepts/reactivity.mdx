@@ -1,0 +1,90 @@
+---
+title: 响应式模型
+description: 按属性建立依赖，理解对象、数组与 effect 的追踪方式。
+---
+
+westate 的依赖按属性建立。effect 读取某个字段时，只有该字段对应的信号会记录依赖，同一对象上的其他字段不进入订阅。
+
+## 属性信号
+
+每个被代理的普通对象对应一个节点。节点为每个属性保存一个信号，另外保存自己的版本信号。读取 `state.user.name` 会经过三层：
+
+1. 根节点读取 `user` 的属性信号。
+2. 读取 `user` 节点的版本信号。
+3. 子节点读取 `name` 的属性信号。
+
+因此：
+
+- `state.user.name` 依赖 `name` 信号和 `user` 节点版本。
+- `state.user` 依赖父属性信号和 `user` 节点版本，任意子字段变化都会使它失效。
+- `state.count` 只依赖 `count` 信号，`user` 的修改不会触发它。
+
+额外追踪节点版本，是为了让「把整个子对象作为选择结果」的绑定保持正确。读取兄弟字段的 effect 可能因此重跑，但绑定层会对快照做 `deepEqual`，值没变就不发送 `setData`。
+
+## 数组版本
+
+数组不为每个索引建立信号，而是使用整个数组的版本：
+
+- 读写索引、`length`、迭代都会追踪版本。
+- `push`、`splice`、`sort` 等 mutator 被包裹为一次批量修改，并提升版本。
+- `delete list[i]` 和 `Object.defineProperty(list, i, ...)` 也会更新版本和键集合。
+- 元素是对象时返回元素代理，修改 `list[1].title` 只触发读取该元素的 effect。
+- `includes`、`indexOf`、`lastIndexOf` 会先在代理上查找，再按 raw 值回查。
+- 冻结数组的元素按 raw 值返回。
+
+数组的细粒度边界是元素。修改一个元素的属性只影响读取该元素的 effect。增删元素会提升数组版本，读取数组本身或 `length` 的 effect 都会重跑。
+
+## signal 与 computed
+
+```ts
+const count = signal(0)
+count.value            // 读
+count.value = 2        // 写
+count.peek()           // 读，不建立依赖
+```
+
+- 普通对象和数组在创建和每次写入时转为响应式代理。
+- 写入与当前值 `Object.is` 相等时跳过，不触发 effect。`-0` 和 `0` 会被区分。
+- `peek()` 读取当前值，不建立依赖。`untracked(fn)` 让整段读取都不计入当前 effect。
+- `computed(getter)` 惰性、缓存、只读。getter 可选接收上一次的计算结果。
+- `Date`、`Map`、`Set` 和类实例原样保存，不参与响应式，也不能通过 `snapshot()`、`setData` 或持久化传输。
+- 冻结的普通对象和数组按 raw 值读取，不做深层追踪。需要深层响应式时保持对象可变。
+
+信号与派生值的签名见 [signals API](/api/signals)。
+
+## 依赖来自代理读取
+
+依赖只在读取响应式代理时建立。`snapshot()` 在 effect 内遍历代理，因此会订阅访问到的所有字段。绑定层依赖这一点收集快照范围。
+
+拿到普通值后，后续修改不会再通知：
+
+```ts
+const { count } = store
+// count 是普通值快照，不会响应式更新
+```
+
+持有原始对象或解构得到的原始值，同样不会触发更新。读写状态都要经过 store 的代理视图。
+
+## effect 与批处理
+
+```ts
+const stop = effect(() => {
+  console.log(count.value)
+  return () => {
+    // 下一次运行前或停止时执行
+  }
+})
+
+stop()
+```
+
+- `effect()` 立即执行一次，之后 `fn` 读取过的信号变化时重跑。返回值是停止函数。
+- `fn` 可以返回清理函数。清理函数在下一次运行前和停止时调用。
+- `fn` 抛出的异常交给 `console.error`，不会打断其他 effect。
+- `batch(fn)` 合并 `fn` 内的多次写入。effect 在最外层 batch 结束时刷新一次。
+- 所有写陷阱都包在 `batch()` 中，一次属性写入最多刷新一次 effect。
+- `action(fn)` 在调用时自动执行 `batch()` 和 `untracked()`。store 返回的 action 已经包装过。
+
+绑定层在批处理之上再做一次合并。同一 tick 的多次变化进入微任务，只触发一次快照与 `setData`。完整链路见 [绑定与 setData](/concepts/binding)。
+
+`effect()`、`batch()` 和 `action()` 的签名见 [effects API](/api/effects)。

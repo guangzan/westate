@@ -2,6 +2,8 @@
 
 基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。
 
+完整文档：https://guangzan.github.io/westate/
+
 状态按属性建立依赖。页面或组件用 `selectState()` 显式声明需要订阅的字段，只有这些字段会建立 effect，值变化时才生成快照和 `setData`。对象按路径 diff，数组按索引或整体替换，同一 tick 的多次写入只发送一次。
 
 ## 特性

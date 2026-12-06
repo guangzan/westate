@@ -1,0 +1,50 @@
+---
+title: 异步 action
+description: await 边界与批处理范围。
+---
+
+action 的自动批处理只覆盖第一个 `await` 之前的同步部分。跨过 `await` 之后，写入仍然合并为一次 `setData`，但同步 effect 会分别收到通知。
+
+## 同步部分自动批处理
+
+```ts
+const article = defineStore(() => {
+  const loading = signal(false)
+  const data = signal<null | { id: number; title: string }>(null)
+
+  async function fetchArticle(id: number) {
+    loading.value = true
+    try {
+      const result = await request(id)
+      data.value = result
+    } finally {
+      loading.value = false
+    }
+  }
+
+  return { loading, data, fetchArticle }
+})
+```
+
+`loading.value = true` 发生在第一个 `await` 之前，属于本次 action 的批处理范围。`await` 之后的 `data.value = result` 和 `loading.value = false` 各自处于新的同步段。
+
+这两次写入仍会在同一 tick 内合并成一次 `setData`，页面只渲染一次。区别在于内部的同步 effect：它会分别收到两次通知，而不是一次。
+
+## 把 await 后的写入拆成同步 action
+
+需要让监听只收到一次通知时，把 `await` 后的写入放进另一个同步 action。
+
+```ts
+async function load() {
+  loading.value = true
+  const result = await request()
+  applyResult(result)
+}
+
+function applyResult(result: Article) {
+  data.value = result
+  loading.value = false
+}
+```
+
+`applyResult` 是普通同步函数，调用时自动 batch 和 untracked，两次写入只通知一次。它必须作为 `defineStore()` 回调返回对象的一员，才会被包装成 action。只在模块内定义、不返回的函数不会被自动批处理。

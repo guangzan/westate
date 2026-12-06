@@ -1,0 +1,32 @@
+---
+title: TypeScript 页面实例
+description: 让 this.data 与 action 签名自动推导。
+---
+
+不需要 `declare namespace`，也不需要手写 `data` 键类型。`selectState()` 返回 `T`，官方 `Page.Options<TData, TCustom>` 会推导 `this.data` 和 action 签名。
+
+## 页面示例
+
+```ts
+Page({
+  data: {
+    title: 'Counter',
+    count: selectState(() => counter.count),
+  },
+  increment: counter.increment,
+  onLoad() {
+    const count: number = this.data.count
+    this.increment(2)
+  },
+})
+```
+
+组件使用 `Component.Options`。把 action 放进 `methods` 后同样能推导，放在组件 options 顶层会在注册时抛错。
+
+## 只读限制
+
+<Callout type="warn">
+`this.data.count = 99` 仍能通过类型检查，因为 `selectState()` 返回的是值类型 `T`，不是属性描述符。它在运行时只修改页面数据，下一次 flush 会覆盖。
+</Callout>
+
+类型层无法阻止对 `this.data` 的直接赋值。修改状态一律调用 action，不要依赖页面数据作为状态来源。

@@ -1,0 +1,31 @@
+---
+title: 测试绑定
+description: 用任意 setData 宿主验证绑定行为。
+---
+
+`bindData()` 与 `Page` / `Component` 无关，只要求宿主有 `data` 和 `setData`。测试里可以传一个普通对象，直接断言 `setData` 的 payload。
+
+## setData 宿主
+
+```ts
+import { bindData, signal } from 'westate'
+
+const count = signal(0)
+const instance = {
+  data: { count: 0 },
+  calls: [] as unknown[],
+  setData(payload: unknown) {
+    this.calls.push(payload)
+  },
+}
+
+const binding = bindData(instance, { count: () => count.value })
+count.value = 1
+await Promise.resolve()
+expect(instance.calls).toEqual([{ count: 1 }])
+binding.dispose()
+```
+
+绑定在微任务中 flush，测试里等待一次 `Promise.resolve()` 再断言。`instance.data` 中已有的字段作为初始基线；缺失的键会在第一次 flush 时整体写入，已有字段只有值变化才进入待发送队列。
+
+`dispose()` 停止 effect 并清理待发送值。同一个实例只能有一个绑定，重复 `bindData()` 会抛错。

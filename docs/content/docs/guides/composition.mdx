@@ -1,0 +1,45 @@
+---
+title: 组合多个 store
+description: 页面独立订阅，或把共享状态拆到第三个 store。
+---
+
+一个页面可以引用任意多个 store。优先让页面分别订阅每个 store，各自独立更新。
+
+## 页面级订阅
+
+```ts
+Page({
+  data: {
+    items: selectState(() => cart.items),
+    total: selectState(() => cart.total),
+    owner: selectState(() => user.displayName),
+    summary: selectState(() => `${user.displayName}: ${cart.total}`),
+  },
+  add: cart.add,
+  remove: cart.remove,
+  rename: user.rename,
+})
+```
+
+每个字段一个 effect。`summary` 同时依赖 `user` 和 `cart`，任一变化都会重新计算；其他字段只跟随各自的来源。
+
+## 根 store 组合
+
+也可以创建一个根 store，把组合逻辑放进 computed。
+
+```ts
+const root = defineStore(() => {
+  const cartState = signal(cart.$state)
+  const userState = signal(user.$state)
+  const summary = computed(
+    () => `${userState.value.name}: ${cartState.value.items.length}`,
+  )
+  return { cartState, userState, summary }
+})
+```
+
+`signal(other.$state)` 会共享对方的实时只读视图。读取会追踪原 store 的字段，但写入会抛 `TypeError`。
+
+<Callout type="warn">
+不要让一个 store 写另一个 store 的 `$state`。修改必须回到拥有该 state 的 store 的 action。两个 store 都需要独立修改同一份数据时，优先在页面中分别订阅，或把共享状态拆到第三个 store。
+</Callout>

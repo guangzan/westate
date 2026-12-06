@@ -1,0 +1,47 @@
+---
+title: 限制与兼容
+description: 数据形状、运行环境与已知边界。
+---
+
+westate 用数据形状约束替代运行时冻结，并假定状态通过代理读写。下面列出由此产生的边界。
+
+## 数据形状
+
+- 状态使用普通对象或数组。`Date` 原样保存但不代理。`Map`、`Set`、类实例不能通过 `snapshot()`、`setData` 或持久化传输。
+- state 键集合在定义期冻结，运行期不能新增顶层键。
+
+`Date` 作为值参与快照和持久化，但按引用返回。`setTime()` 这类原地修改不会被追踪，也不会触发页面更新；需要变化时在 action 中写入一个新实例。
+
+store state 应当保持 JSON-like 数据。`Object.freeze()` 拦不住 `Date`、`Map` 和类实例的内部状态，所以库不通过冻结来兜底，而是用数据形状约束。
+
+## 响应式边界
+
+- 通过代理读写状态。持有原始对象或解构得到的原始值不会触发更新。
+- `const { count } = store` 得到普通值快照，不会响应式更新。
+- getter 应保持纯函数，不要在 getter 中写状态。
+
+解构、传入原始对象或把值存进普通变量都会脱离代理。响应式只沿着属性读取建立依赖。
+
+## 接入约束
+
+- `selectState()` 只能放在 `data` 顶层，字段集合在注册时冻结。
+- 页面和组件的 `data` 字段是只读快照。修改状态走 action。
+- 组件 `properties` 不是响应式来源。需要按属性动态绑定时使用 `bindData()`。
+- `defineConfig()` 会替换全局 `Page` / `Component`。项目里还有其他包装器时注意调用顺序。
+- store 是模块单例，没有销毁方法。监听清理由 `effect()` 返回的 stop 负责，页面绑定由生命周期释放。
+
+`bindData()` 是动态字段的出口。属性变化后需要先 `dispose()` 当前绑定，再按新值重新绑定。
+
+## setData
+
+- 没有手动刷新 API。`setData` 失败后，下一次状态变化触发的 flush 会自动重发失败字段。
+- `setData` 的体积上限由小程序运行时执行，库不做预检、拆分或分页。
+
+库不预估或拆分 `setData` 体积。分页或分块渲染需要在页面层自行处理。
+
+## 运行环境
+
+- 微信基础库需要支持 `Proxy`。
+- 产物为 ESM + CJS，入口是 `dist/index.mjs` 和 `dist/index.cjs`，目标 ES2018。
+- 两种格式都内联 alien-signals，产物自包含。
+- 提供完整 `.d.ts`。TypeScript 项目使用 `miniprogram-api-typings` 获得 `Page` / `Component` 的类型推导。

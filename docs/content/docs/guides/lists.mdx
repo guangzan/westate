@@ -1,0 +1,60 @@
+---
+title: 列表与筛选
+description: 订阅派生列表，并让筛选与剩余数量保持同步。
+---
+
+筛选状态和列表放在同一个 store 里，用 `computed()` 派生可见列表。页面只订阅派生结果，筛选条件变化时列表和计数一起更新。
+
+## 定义带筛选的 store
+
+```ts
+const todo = defineStore(() => {
+  const filter = signal<'all' | 'active' | 'done'>('all')
+  const todos = signal<
+    Array<{ id: string; title: string; done: boolean }>
+  >([])
+
+  const visible = computed(() => {
+    if (filter.value === 'active') {
+      return todos.value.filter((item) => !item.done)
+    }
+    if (filter.value === 'done') {
+      return todos.value.filter((item) => item.done)
+    }
+    return todos.value
+  })
+
+  const remaining = computed(
+    () => todos.value.filter((item) => !item.done).length,
+  )
+
+  function setFilter(value: 'all' | 'active' | 'done') {
+    filter.value = value
+  }
+
+  function toggle(id: string) {
+    const target = todos.value.find((item) => item.id === id)
+    if (target) target.done = !target.done
+  }
+
+  return { filter, todos, visible, remaining, setFilter, toggle }
+})
+```
+
+`visible` 和 `remaining` 都读取 `filter` 与 `todos`。`toggle()` 只改单个元素的 `done` 字段，两个 computed 会按需重新计算，`selectState()` 绑定拿到的始终是一致的结果。
+
+## 页面订阅派生结果
+
+```ts
+Page({
+  data: {
+    todos: selectState(() => todo.visible),
+    remaining: selectState(() => todo.remaining),
+    filter: selectState(() => todo.filter),
+  },
+  setFilter: todo.setFilter,
+  toggle: todo.toggle,
+})
+```
+
+每个字段独立订阅。`visible` 返回数组代理时，绑定会对整个数组做快照，并按索引 diff 生成 `setData`。列表很大时，可以在 `selectState()` 回调里返回只含必要字段的新数组，或把行拆成组件，见[大列表与动态行](/guides/dynamic-rows)。

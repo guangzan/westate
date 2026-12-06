@@ -1,0 +1,41 @@
+---
+title: 类型
+description: 导出的类型与 Store<T> 的解包规则。
+---
+
+类型从 `westate` 导入，使用 `import type`。
+
+```ts
+import type {
+  Computed,
+  DataBinding,
+  DeepReadonly,
+  DeepWritable,
+  DefineConfigOptions,
+  EffectStop,
+  MaybePromise,
+  PersistHandle,
+  PersistOptions,
+  PersistStorage,
+  ReadonlySignal,
+  SetDataInstance,
+  Signal,
+  SourceMap,
+  Store,
+  StoreState,
+} from 'westate'
+```
+
+## `Store<T>` 的解包规则
+
+`Store<T>` 接收回调返回对象的类型，并按成员类型解包：
+
+- `Signal<V>` 解包为 `V`。
+- `Computed<V>` 解包为 `V`，并保持只读。
+- `ReadonlySignal<V>` 是 `Signal` 和 `Computed` 的公共父接口，用于只读位置。
+- 普通函数保留原签名。
+- 其他类型在 `defineStore()` 调用处报错。
+
+## 只读与可写映射
+
+state 和 getter 的值都经过 `DeepReadonly`：普通对象属性变为 `readonly`，数组变为 `readonly` 数组。`StoreState<T>` 是只含 state 键的深层只读对象类型。`DeepWritable` 是它的反向映射，只用于持久化 `apply` 的参数。

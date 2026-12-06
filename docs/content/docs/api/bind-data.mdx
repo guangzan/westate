@@ -1,0 +1,64 @@
+---
+title: bindData
+description: 手动绑定任意读取函数与自定义宿主。
+---
+
+页面和组件中的 `selectState()` 字段由 `defineConfig()` 自动绑定。`bindData()` 面向自定义宿主、测试，以及读取函数需要访问实例属性的场景。
+
+```ts
+interface SetDataInstance {
+  data?: Record<string, any>
+  setData(
+    payload: Record<string, any>,
+    callback?: () => void,
+  ): void | PromiseLike<unknown>
+}
+
+type SourceMap = Record<string, () => unknown>
+
+interface DataBinding {
+  dispose(): void
+}
+
+function bindData(instance: SetDataInstance, sources: SourceMap): DataBinding
+```
+
+```ts
+const binding = bindData(this, {
+  count: () => counter.count,
+  now: () => Date.now(),
+})
+
+binding.dispose()
+```
+
+## 行为
+
+- 每个字段一个 effect。effect 立即读取一次 source，之后依赖变化时重新读取。非响应式 source 只在初始时读取一次。
+- 同一 tick 的变化在微任务中合并为一次 `setData`。
+- 发送前与「页面已收到的值」比较，只发送变化的路径。
+- `instance.data` 中已有的字段作为初始基线。缺失的键会在第一次 flush 时整体写入。
+- `setData` 同步抛错或返回 rejected Promise 时，记录错误并把涉及的键标记为未知基线。下一次 flush 会发送这些键的完整值。
+- `setData` 返回实例本身时会忽略，避免把链式返回值当作 Promise。
+- 同一个实例只能有一个绑定。重复 `bindData()` 会抛错。
+- `dispose()` 停止 effect 并清理待发送值。返回的 handle 只公开 `dispose()`。
+- `sources` 的键必须是合法的 data 键。规则与 `selectState()` 的字段名相同。
+
+组件 `properties` 不是响应式来源。属性变化后需要先 `dispose()` 当前绑定，再按新值重新绑定。
+
+## setData 补丁策略
+
+| 变化 | 发送内容 |
+| --- | --- |
+| 基本类型 | 该路径的新值 |
+| 两个 `Date`，时间相同 | 跳过 |
+| 普通对象，键集合相同 | 递归比较子路径 |
+| 普通对象，键被删除或出现非法键字符 | 整体替换 |
+| 数组，长度变化 | 整体替换 |
+| 数组，长度相同，变化数不超过 `max(4, 30%)` | 逐个索引发送 |
+| 数组，变化数超过阈值 | 整体替换 |
+| 基线未知或为 `undefined` | 整体发送该字段 |
+
+<Callout type="warn">
+库不预估或拆分 `setData` 体积。体积上限由小程序运行时执行。
+</Callout>
