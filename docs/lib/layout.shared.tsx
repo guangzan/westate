@@ -7,7 +7,7 @@ export function baseOptions(): BaseLayoutProps {
       title: <Brand />,
       url: '/',
     },
-    githubUrl: 'https://github.com/guangzan/westate',
+    githubUrl: 'https://github.com/guangzan/xinhao',
     themeSwitch: { enabled: true },
     searchToggle: { enabled: true },
   };

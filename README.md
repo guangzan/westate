@@ -2,7 +2,7 @@
 
 基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。按属性订阅，最小 `setData`，显式声明字段。
 
-**完整文档：https://guangzan.github.io/westate/**
+**完整文档：https://guangzan.github.io/xinhao/**
 
 ## 特性
 
@@ -82,12 +82,12 @@ Page({
 
 | 内容 | 链接 |
 | --- | --- |
-| 安装与接入规则 | https://guangzan.github.io/westate/installation |
-| 快速开始 | https://guangzan.github.io/westate/quickstart |
-| 核心概念 | https://guangzan.github.io/westate/concepts/store |
-| API 参考 | https://guangzan.github.io/westate/api |
-| 指南 | https://guangzan.github.io/westate/guides/lists |
-| 设计与限制 | https://guangzan.github.io/westate/design/architecture |
+| 安装与接入规则 | https://guangzan.github.io/xinhao/installation |
+| 快速开始 | https://guangzan.github.io/xinhao/quickstart |
+| 核心概念 | https://guangzan.github.io/xinhao/concepts/store |
+| API 参考 | https://guangzan.github.io/xinhao/api |
+| 指南 | https://guangzan.github.io/xinhao/guides/lists |
+| 设计与限制 | https://guangzan.github.io/xinhao/design/architecture |
 
 ## 开发
 

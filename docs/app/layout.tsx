@@ -8,7 +8,7 @@ import './global.css';
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://guangzan.github.io/westate/'),
+  metadataBase: new URL('https://guangzan.github.io/xinhao/'),
   title: {
     default: `${appName} 文档`,
     template: `%s · ${appName}`,

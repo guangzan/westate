@@ -18,10 +18,10 @@ pnpm dev
 pnpm build
 ```
 
-产物在 `docs/out/`。项目部署在 `https://guangzan.github.io/westate/`，构建时通过 `NEXT_PUBLIC_BASE_PATH=/westate` 设置子路径：
+产物在 `docs/out/`。项目部署在 `https://guangzan.github.io/xinhao/`，构建时通过 `NEXT_PUBLIC_BASE_PATH=/xinhao` 设置子路径：
 
 ```bash
-NEXT_PUBLIC_BASE_PATH=/westate pnpm build
+NEXT_PUBLIC_BASE_PATH=/xinhao pnpm build
 ```
 
 ## 内容
