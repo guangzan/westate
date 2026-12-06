@@ -5,8 +5,7 @@
 <h1 align="center">XinHao</h1>
 
 <p align="center">
-  面向微信小程序的细粒度状态管理。<br />
-  按属性订阅，最小 <code>setData</code>，显式声明字段。
+  XinHao 是基于 <a href="https://github.com/stackblitz/alien-signals">alien-signals</a> 的微信小程序状态管理库。
 </p>
 
 <p align="center">
@@ -21,8 +20,6 @@
   <a href="https://github.com/guangzan/xinhao/tree/main/example">示例工程</a>
 </p>
 
-XinHao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。
-
 ## 特性
 
 - **细粒度响应**：对象为每个属性建立信号，数组按版本跟踪。
@@ -30,16 +27,13 @@ XinHao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) �
 - **显式订阅**：`data` 里的每个 `selectState()` 就是一条订阅。未声明的 store 字段不产生绑定开销。
 - **状态只读**：store、`$state` 和 getter 都是深层只读视图，修改一律通过 action。
 - **类型推导**：`selectState()` 返回 `T`，`this.data` 与 action 签名自动推导。
-- **异步持久化**：支持整棵 state、路径选择或自定义选择器，带防抖、版本迁移和失败保护。
+- **异步持久化**：支持路径选择，带防抖、版本迁移和失败保护。
 
 ## 安装
 
 ```bash
 npm install xinhao
 ```
-
-> [!WARNING]
-> 运行环境需要原生 `Proxy`，最低基础库版本为 **2.30.0**。
 
 ## 快速开始
 
@@ -141,6 +135,10 @@ wx.onAppHide(() => {
 ```
 
 默认存储优先使用 `wx.getStorage` / `wx.setStorage` 异步 API。
+
+## 兼容性
+
+运行环境需要原生 `Proxy`，最低基础库版本要求 **2.30.0**。
 
 ## 致谢
 
