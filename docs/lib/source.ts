@@ -23,9 +23,14 @@ export const source = loader({
   plugins: [lucideIconsPlugin()],
 });
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+
 export const docsLlms = llms(source, {
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
+  renderPage: async (page) => `# ${page.data.title} (${basePath}${page.url})
 
 ${await page.data.getText('processed')}`,
-  renderUrl: (item) => (/^\/.*\.(md|txt)$/.test(item.url) ? `/llms.mdx${item.url}` : item.url),
+  renderUrl: (item) =>
+    /^\/.*\.(md|txt)$/.test(item.url)
+      ? `${basePath}/llms.mdx${item.url}`
+      : item.url,
 });
