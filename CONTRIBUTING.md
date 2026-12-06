@@ -14,3 +14,23 @@ pnpm size
 - 保持核心入口体积：`pnpm size` 超过阈值会失败。
 - 文档中的 API 变更需同步更新 `README.md`（全部文档都在这一个文件内）。
 - 提交信息建议使用 Conventional Commits（`feat:`、`fix:`、`docs:`、`perf:`）。
+
+## 发布
+
+发版由 tag 触发 `.github/workflows/release.yml`，不需要手动执行发布命令。
+
+1. 在仓库配置 `NPM_TOKEN` secret，使用 npm 的 Automation token：
+
+   ```bash
+   gh secret set NPM_TOKEN --repo guangzan/xinhao
+   ```
+
+2. 更新 `package.json` 的 `version` 和 `CHANGELOG.md` 后提交。
+3. 打 tag 并 push。tag 必须与 `package.json` 的版本一致（`v` 加版本号）：
+
+   ```bash
+   git tag v0.1.2
+   git push origin v0.1.2
+   ```
+
+预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）会发布到 npm 的 `next` dist-tag，正式版本发布到 `latest`。

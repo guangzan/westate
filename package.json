@@ -50,7 +50,7 @@
     "size": "node scripts/size.mjs",
     "example:prepare": "npm run build && node scripts/prepare-example.mjs",
     "lint": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm run test && npm run build && npm run typecheck:dist",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build && pnpm typecheck:dist && pnpm size",
     "example:check": "node scripts/check-example.cjs",
     "typecheck:dist": "tsc -p tsconfig.dist.json"
   },
