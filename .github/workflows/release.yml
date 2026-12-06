@@ -56,7 +56,9 @@ jobs:
             exit 1
           fi
           if [[ "$VERSION" == *-* ]]; then
-            echo "DIST_TAG=next" >> "$GITHUB_OUTPUT"
+            DIST_TAG="${VERSION#*-}"
+            DIST_TAG="${DIST_TAG%%.*}"
+            echo "DIST_TAG=$DIST_TAG" >> "$GITHUB_OUTPUT"
             echo "PRERELEASE=true" >> "$GITHUB_OUTPUT"
           else
             echo "DIST_TAG=latest" >> "$GITHUB_OUTPUT"

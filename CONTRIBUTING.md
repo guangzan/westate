@@ -33,4 +33,4 @@ pnpm size
    git push origin v0.1.2
    ```
 
-预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）会发布到 npm 的 `next` dist-tag，正式版本发布到 `latest`。
+预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）会按第一个预发布标识发布到对应的 dist-tag（如 `alpha`、`beta`、`rc`），正式版本发布到 `latest`。
