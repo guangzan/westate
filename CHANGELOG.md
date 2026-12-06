@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1-alpha.1
+
+### 变更
+
+- 仓库与文档站地址统一为 xinhao：`https://github.com/guangzan/xinhao`、`https://guangzan.github.io/xinhao/`；发布包补充 `repository`、`homepage` 与 `bugs` 字段。
+
 ## 0.1.1-alpha.0
 
 ### 修复

@@ -1,6 +1,6 @@
 {
   "name": "xinhao",
-  "version": "0.1.1-alpha.0",
+  "version": "0.1.1-alpha.1",
   "description": "Production-grade fine-grained state management for WeChat Mini Programs, powered by alien-signals.",
   "license": "MIT",
   "keywords": [
@@ -66,5 +66,11 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "pnpm@12.15.0"
+  "packageManager": "pnpm@12.15.0",
+  "homepage": "https://guangzan.github.io/xinhao/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/guangzan/xinhao.git"
+  },
+  "bugs": "https://github.com/guangzan/xinhao/issues"
 }
