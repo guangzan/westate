@@ -1,13 +1,7 @@
+const { selectState } = require('westate')
 const { userStore } = require('../../stores/user')
 
 Component({
-  store: () => ({
-    name: userStore.displayName,
-    initials: userStore.initials,
-    summary: userStore.summary,
-    followers: userStore.user.followers,
-    follow: userStore.follow,
-  }),
   properties: {
     compact: {
       type: Boolean,
@@ -16,6 +10,10 @@ Component({
   },
   data: {
     label: '关注',
+    name: selectState(() => userStore.displayName),
+    initials: selectState(() => userStore.initials),
+    summary: selectState(() => userStore.summary),
+    followers: selectState(() => userStore.user.followers),
   },
   lifetimes: {
     attached() {
@@ -26,6 +24,7 @@ Component({
     },
   },
   methods: {
+    follow: userStore.follow,
     onFollow() {
       this.follow()
       wx.showToast({ title: '已关注', icon: 'none' })

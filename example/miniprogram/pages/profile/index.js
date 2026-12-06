@@ -1,19 +1,18 @@
+const { selectState } = require('westate')
 const { userStore } = require('../../stores/user')
 
 Page({
-  store: () => ({
-    name: userStore.displayName,
-    summary: userStore.summary,
-    followers: userStore.user.followers,
-    updateName: userStore.updateName,
-    updateCity: userStore.updateCity,
-    follow: userStore.follow,
-    reset: userStore.reset,
-  }),
   data: {
     nameDraft: '',
     cityDraft: '',
+    name: selectState(() => userStore.displayName),
+    summary: selectState(() => userStore.summary),
+    followers: selectState(() => userStore.user.followers),
   },
+  updateName: userStore.updateName,
+  updateCity: userStore.updateCity,
+  follow: userStore.follow,
+  reset: userStore.reset,
   onNameInput(event) {
     this.setData({ nameDraft: event.detail.value })
   },

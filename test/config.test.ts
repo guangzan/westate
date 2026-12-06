@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getBinding } from '../src/binding'
 import { defineConfig, uninstall } from '../src/config'
 import { isDevMode, setDevMode } from '../src/env'
 import { flushTaskQueue } from '../src/scheduler'
+import { resetSelectionState, selectState } from '../src/selection'
 import { computed, signal } from '../src/signals'
 import { defineStore } from '../src/store'
 import { instantiate } from './helpers'
@@ -41,19 +42,30 @@ beforeEach(() => {
 
 afterEach(() => {
   uninstall()
+  resetSelectionState()
   g.Page = originalPage
   g.Component = originalComponent
   setDevMode(false)
 })
 
 describe('defineConfig', () => {
-  it('connects pages that declare a store, with no extra boilerplate', () => {
+  it('patches both constructors by default', () => {
+    defineConfig()
+    expect(g.Page).not.toBe(originalPage)
+    expect(g.Component).not.toBe(originalComponent)
+  })
+
+  it('binds explicitly selected state and actions, with no store field', () => {
     const store = createStore()
-    expect(defineConfig()).toBeUndefined()
+    defineConfig()
 
     g.Page({
-      store,
-      data: { title: 'Counter' },
+      data: {
+        title: 'Counter',
+        count: selectState(() => store.count),
+        double: selectState(() => store.double),
+      },
+      increment: store.increment,
       onLoad() {
         this.increment()
       },
@@ -63,16 +75,15 @@ describe('defineConfig', () => {
     expect(options.data).toEqual({
       title: 'Counter',
       count: 0,
-      user: { name: 'Ada' },
       double: 0,
     })
     expect(options.store).toBeUndefined()
-    expect(typeof options.onUnload).toBe('function')
+    expect(options.$store).toBeUndefined()
 
     const page = instantiate(options)
     options.onLoad.call(page)
 
-    expect(page.$store).toBe(store)
+    expect(page.$store).toBeUndefined()
     expect(store.count).toBe(1)
     flushTaskQueue()
     expect(page.data.count).toBe(1)
@@ -82,81 +93,54 @@ describe('defineConfig', () => {
     expect(getBinding(page)).toBeUndefined()
   })
 
-  it('connects components that declare a store', () => {
+  it('connects components that declare selections and methods', () => {
     const store = createStore()
     defineConfig()
 
     g.Component({
-      store,
-      data: { local: true },
-      lifetimes: {
-        attached() {},
+      properties: {},
+      data: {
+        local: true,
+        user: selectState(() => store.user),
+      },
+      methods: {
+        increment: store.increment,
       },
     })
 
     const options = capturedComponent
-    expect(options.data).toEqual({
-      local: true,
-      count: 0,
-      user: { name: 'Ada' },
-      double: 0,
-    })
+    expect(options.data).toEqual({ local: true, user: { name: 'Ada' } })
     expect(typeof options.methods.increment).toBe('function')
 
     const component = instantiate(options)
     options.lifetimes.attached.call(component)
-
-    expect(component.$store).toBe(store)
     component.increment()
     flushTaskQueue()
-    expect(component.data.count).toBe(1)
+    expect(component.data.user.name).toBe('Ada')
+    expect(component.$store).toBeUndefined()
 
     options.lifetimes.detached.call(component)
     expect(getBinding(component)).toBeUndefined()
   })
 
-  it('passes options without a store through untouched', () => {
+  it('passes options without selections through as the same object', () => {
     defineConfig()
     const raw = { data: { local: 1 } }
     g.Page(raw)
     expect(capturedPage).toBe(raw)
   })
 
-  it('passes unknown fields through untouched', () => {
+  it('forwards unknown fields untouched', () => {
     const store = createStore()
     defineConfig()
 
     g.Page({
-      store,
       unknownOption: ['count'],
+      data: { count: selectState(() => store.count) },
     })
 
     expect(capturedPage.unknownOption).toEqual(['count'])
-    expect(capturedPage.data).toEqual({
-      count: 0,
-      user: { name: 'Ada' },
-      double: 0,
-    })
-  })
-
-  it('connects pages that use a store view', () => {
-    const store = createStore()
-    defineConfig()
-
-    g.Page({
-      store: () => ({
-        count: store.count,
-        add: store.increment,
-      }),
-    })
-
-    const page = instantiate(capturedPage)
-    capturedPage.onLoad.call(page)
-    expect(page.$store).toBeUndefined()
-    page.add()
-    flushTaskQueue()
-    expect(page.data.count).toBe(1)
-    capturedPage.onUnload.call(page)
+    expect(capturedPage.data).toEqual({ count: 0 })
   })
 
   it('is idempotent and restores constructors through the internal helper', () => {
@@ -260,5 +244,18 @@ describe('defineConfig', () => {
     expect(() => defineConfig({ devMode: 'yes' } as never)).toThrow(
       /must be a boolean/,
     )
+  })
+
+  it('reports a marker that never reached a patched constructor', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    defineConfig({ patchComponent: false })
+    selectState(() => 1)
+    flushTaskQueue()
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('selectState'),
+      expect.any(Error),
+    )
+    errorSpy.mockRestore()
   })
 })

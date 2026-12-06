@@ -5,8 +5,16 @@ import { getShared, type ReactiveNode } from './shared'
 
 export type Reactive<T> = T
 
-const { proxyNode, rawNode, markedRaw } = getShared()
+const { proxyNode, rawNode, markedRaw, readonlyViews, readonlySources } =
+  getShared()
 const ACCESSOR_CHANGED = Symbol('westate.accessorChanged')
+
+/** Error thrown when user code tries to mutate store-owned state directly. */
+export function readonlyError(key?: PropertyKey): TypeError {
+  return new TypeError(
+    `[westate] State is read-only${key === undefined ? '' : ` (cannot write "${String(key)}")`}. Change state through an action defined in defineStore().`,
+  )
+}
 
 const ARRAY_MUTATORS = new Set<PropertyKey>([
   'push',
@@ -26,6 +34,8 @@ function isObservable(value: unknown): value is object {
 
 function toRawValue<T>(value: T): T {
   if (value !== null && typeof value === 'object') {
+    const source = readonlySources.get(value as object)
+    if (source !== undefined) return toRawValue(source as T)
     const node = proxyNode.get(value as object)
     if (node) return node.raw as T
   }
@@ -35,9 +45,13 @@ function toRawValue<T>(value: T): T {
 /** Unwraps a reactive proxy, returning the original object. */
 export const toRaw: <T>(value: T) => T = toRawValue
 
-/** Returns true when `value` is a reactive proxy created by `reactive()`. */
+/** Returns true when `value` is a reactive proxy or a read-only view. */
 export function isReactive(value: unknown): boolean {
-  return value !== null && typeof value === 'object' && proxyNode.has(value as object)
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (proxyNode.has(value as object) || readonlySources.has(value as object))
+  )
 }
 
 /**
@@ -498,6 +512,99 @@ export function reactive<T>(target: T): Reactive<T> {
     return target
   }
   return getNode(target).proxy as unknown as Reactive<T>
+}
+
+function toReadonlyValue(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  if (!isObservable(value)) return value
+  return readonlyView(value)
+}
+
+const readonlyHandler: ProxyHandler<object> = {
+  get(target, key, receiver) {
+    if (Array.isArray(target) && ARRAY_MUTATORS.has(key)) {
+      return () => {
+        throw readonlyError(key)
+      }
+    }
+    const value = Reflect.get(target, key, receiver)
+    if (key === '__proto__' || typeof value === 'function') return value
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    if (descriptor !== undefined && descriptor.configurable === false) {
+      // Proxy invariants: a non-configurable property must report the exact
+      // target value, so it cannot be replaced by a wrapped view.
+      return value
+    }
+    return toReadonlyValue(value)
+  },
+  set(_target, key) {
+    throw readonlyError(key)
+  },
+  deleteProperty(_target, key) {
+    throw readonlyError(key)
+  },
+  defineProperty(_target, key) {
+    throw readonlyError(key)
+  },
+  setPrototypeOf() {
+    throw readonlyError()
+  },
+  preventExtensions() {
+    throw readonlyError()
+  },
+  getOwnPropertyDescriptor(target, key) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    if (descriptor === undefined || descriptor.configurable === false) {
+      return descriptor
+    }
+    if ('value' in descriptor) {
+      return {
+        ...descriptor,
+        writable: false,
+        value: toReadonlyValue(descriptor.value),
+      }
+    }
+    if (typeof descriptor.get === 'function') {
+      const getter = descriptor.get
+      return {
+        ...descriptor,
+        get() {
+          return toReadonlyValue(getter.call(this))
+        },
+        set: undefined,
+      }
+    }
+    return descriptor
+  },
+}
+
+/**
+ * Returns a deeply read-only view over a reactive object. Reads stay reactive;
+ * every write, delete, redeclare or array mutation throws. The same view object
+ * is returned for repeated calls on the same value.
+ *
+ * @internal
+ */
+export function readonlyView<T>(target: T): T {
+  if (target === null || typeof target !== 'object') return target
+  if (readonlySources.has(target as object)) return target
+
+  let reactiveTarget: object
+  if (proxyNode.has(target as object)) {
+    reactiveTarget = target as object
+  } else {
+    const source = toRawValue(target as object)
+    if (markedRaw.has(source as object) || !isObservable(source)) return target
+    reactiveTarget = reactive(source)
+  }
+
+  const existing = readonlyViews.get(reactiveTarget)
+  if (existing !== undefined) return existing as T
+
+  const view = new Proxy(reactiveTarget, readonlyHandler)
+  readonlyViews.set(reactiveTarget, view)
+  readonlySources.set(view, reactiveTarget)
+  return view as T
 }
 
 /**

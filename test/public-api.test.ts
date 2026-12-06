@@ -12,6 +12,7 @@ describe('public API surface', () => {
       'defineStore',
       'effect',
       'persistStore',
+      'selectState',
       'signal',
       'snapshot',
       'untracked',

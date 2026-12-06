@@ -1,6 +1,5 @@
 import { deepEqual, isPlainObject } from './equal'
-import { reportError, warn } from './env'
-import { getStoreMeta } from './meta'
+import { reportError } from './env'
 import { effect, type EffectStop } from './reactivity'
 import { snapshot } from './reactive'
 import { queueTask } from './scheduler'
@@ -34,66 +33,6 @@ export function getBinding(
 
 const UNKNOWN = Symbol('westate.unknown')
 
-/**
- * Members provided by the mini-program runtime or by this library. Exposing an
- * action under one of these names would hijack a lifecycle hook or overwrite a
- * framework option, so registration fails instead.
- */
-const RESERVED_ACTION_NAMES = new Set<string>([
-  '$store',
-  '$state',
-  'data',
-  'properties',
-  'methods',
-  'behaviors',
-  'observers',
-  'lifetimes',
-  'pageLifetimes',
-  'relations',
-  'externalClasses',
-  'options',
-  'definitionFilter',
-  'onLoad',
-  'onShow',
-  'onReady',
-  'onHide',
-  'onUnload',
-  'onPullDownRefresh',
-  'onReachBottom',
-  'onShareAppMessage',
-  'onShareTimeline',
-  'onAddToFavorites',
-  'onPageScroll',
-  'onResize',
-  'onTabItemTap',
-  'onSaveExitState',
-  'onRouteDone',
-  'onThemeChange',
-  'onUnhandledRejection',
-  'setData',
-  'selectComponent',
-  'selectAllComponents',
-  'selectOwnerComponent',
-  'createSelectorQuery',
-  'createIntersectionObserver',
-  'createMediaQueryObserver',
-  'animate',
-  'clearAnimation',
-  'getTabBar',
-  'getPageId',
-  'groupSetData',
-  'getOpenerEventChannel',
-  'setUpdatePerformanceListener',
-  'triggerEvent',
-  'hasBehavior',
-  'getRelationNodes',
-  'attached',
-  'detached',
-  'created',
-  'moved',
-  'error',
-])
-
 export function isUnsafeKey(key: string): boolean {
   return (
     key === '' ||
@@ -109,78 +48,6 @@ export function assertDataKey(key: string): void {
     throw new TypeError(
       `[westate] Invalid data key "${key}". Data keys are top-level WXML fields and cannot contain ".", "[" or "]".`,
     )
-  }
-}
-
-export function autoStateSources<S extends object>(store: S): SourceMap {
-  const sources: SourceMap = Object.create(null)
-  const meta = getStoreMeta(store)
-  const keys: string[] = []
-
-  if (meta) {
-    const state = (store as { $state?: object }).$state
-    if (state !== undefined && state !== null && typeof state === 'object') {
-      keys.push(...Object.keys(state))
-    }
-    keys.push(...meta.getterKeys)
-  } else {
-    const record = store as Record<string, unknown>
-    for (const key of Object.keys(store)) {
-      if (key.startsWith('$')) continue
-      if (typeof record[key] === 'function') continue
-      keys.push(key)
-    }
-  }
-
-  for (const key of new Set(keys)) {
-    if (isUnsafeKey(key)) {
-      warn(
-        `Skipping state key "${key}": data keys are top-level WXML fields and cannot contain ".", "[" or "]".`,
-      )
-      continue
-    }
-    sources[key] = () => (store as Record<string, unknown>)[key]
-  }
-
-  return sources
-}
-
-export type ActionEntry = readonly [
-  name: string,
-  action: (...args: any[]) => any,
-]
-
-/**
- * Exposes actions on a page options object or a component `methods` map.
- * Every collision or reserved name is an error: action exposure is explicit
- * for view stores and automatic mode must fail loudly rather than skip.
- */
-export function attachActions(
-  target: Record<string, any>,
-  actions: readonly ActionEntry[],
-): void {
-  for (const [name, action] of actions) {
-    if (isUnsafeKey(name)) {
-      throw new TypeError(
-        `[westate] Cannot expose action "${name}": the name is not a valid method name.`,
-      )
-    }
-    if (RESERVED_ACTION_NAMES.has(name)) {
-      throw new Error(
-        `[westate] Cannot expose action "${name}": the name is reserved by the mini-program runtime or this library.`,
-      )
-    }
-    if (typeof action !== 'function') {
-      throw new TypeError(
-        `[westate] Action "${name}" is not a function.`,
-      )
-    }
-    if (Object.prototype.hasOwnProperty.call(target, name)) {
-      throw new Error(
-        `[westate] Cannot expose action "${name}": the page/component already defines it.`,
-      )
-    }
-    target[name] = action
   }
 }
 

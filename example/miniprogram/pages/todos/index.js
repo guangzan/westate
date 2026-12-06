@@ -1,22 +1,19 @@
+const { selectState } = require('westate')
 const { todoStore } = require('../../stores/todos')
 
 Page({
-  // 函数视图：普通值进入 data，函数值注入为页面方法。
-  // 视图不设置 $store，store 由闭包捕获。
-  store: () => ({
-    todos: todoStore.visible,
-    filter: todoStore.filter,
-    completed: todoStore.completed,
-    summary: todoStore.summary,
-    add: todoStore.add,
-    toggle: todoStore.toggle,
-    remove: todoStore.remove,
-    setFilter: todoStore.setFilter,
-    clearCompleted: todoStore.clearCompleted,
-  }),
   data: {
     draft: '',
+    todos: selectState(() => todoStore.visible),
+    filter: selectState(() => todoStore.filter),
+    completed: selectState(() => todoStore.completed),
+    summary: selectState(() => todoStore.summary),
   },
+  add: todoStore.add,
+  toggle: todoStore.toggle,
+  remove: todoStore.remove,
+  setFilter: todoStore.setFilter,
+  clearCompleted: todoStore.clearCompleted,
   onInput(event) {
     this.setData({ draft: event.detail.value })
   },

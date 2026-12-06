@@ -41,8 +41,14 @@ function checkHostFallback() {
   vm.runInContext(
     `
       const westate = module.exports
-      const store = westate.defineStore(() => ({ count: westate.signal(1) }))
-      store.count = 2
+      const store = westate.defineStore(() => {
+        const count = westate.signal(1)
+        function setCount(value) {
+          count.value = value
+        }
+        return { count, setCount }
+      })
+      store.setCount(2)
       __westateFallback = westate.snapshot(store.$state).count === 2
     `,
     context,
@@ -156,7 +162,11 @@ async function main() {
   assert(counterOptions.data.count === 0, 'counter initial data')
   assert(
     typeof counterOptions.onIncrement === 'function',
-    'counter action injected',
+    'counter page method exists',
+  )
+  assert(
+    typeof counterOptions.increment === 'function',
+    'counter action referenced',
   )
   const counter = instantiate(counterOptions)
   counterOptions.onLoad.call(counter)
@@ -165,7 +175,6 @@ async function main() {
   await flushUpdates()
   assert(counter.data.count === 6, `counter count is ${counter.data.count}`)
   assert(counter.data.double === 12, `counter double is ${counter.data.double}`)
-  assert(counter.$store !== undefined, 'page exposes $store')
   counterOptions.onUnload.call(counter)
 
   // Todos page.
@@ -232,7 +241,8 @@ async function main() {
     },
     debounce: 0,
   })
-  counterStore.count = 30
+  counterStore.reset()
+  counterStore.increment(30)
   await persistHandle.flush()
   assert(
     JSON.parse(storageData.get('check')).d === 30,

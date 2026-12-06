@@ -20,6 +20,15 @@ function createCounter() {
     function increment(step = 1) {
       count.value = count.value + step
     }
+    function setCount(value: number) {
+      count.value = value
+    }
+    function setUser(value: { name: string }) {
+      user.value = value
+    }
+    function setItems(value: string[]) {
+      items.value = value
+    }
     function addItem(item: string) {
       items.value.push(item)
     }
@@ -36,6 +45,9 @@ function createCounter() {
       double,
       greeting,
       increment,
+      setCount,
+      setUser,
+      setItems,
       addItem,
       rename,
       read,
@@ -43,18 +55,13 @@ function createCounter() {
   })
 }
 
-function silenceWarnings() {
-  setDevMode(true)
-  return vi.spyOn(console, 'warn').mockImplementation(() => {})
-}
-
 describe('defineStore', () => {
-  it('rejects the legacy options form and non-function setups', () => {
+  it('rejects non-function setups', () => {
     expect(() =>
       (defineStore as any)({ state: () => ({}) }),
     ).toThrow(/setup function/)
     expect(() =>
-      (defineStore as any)('legacy', { state: () => ({}) }),
+      (defineStore as any)('counter', { state: () => ({}) }),
     ).toThrow(/setup function/)
     expect(() => (defineStore as any)(null)).toThrow(/setup function/)
   })
@@ -89,12 +96,15 @@ describe('defineStore', () => {
       function read(): number {
         return count.value
       }
-      return { count, double, read }
+      function setCount(value: number) {
+        count.value = value
+      }
+      return { count, double, read, setCount }
     })
 
     expect(store.double).toBe(2)
     expect(store.read()).toBe(1)
-    store.count = 3
+    store.setCount(3)
     expect(store.double).toBe(6)
     expect(store.read()).toBe(3)
   })
@@ -123,10 +133,10 @@ describe('defineStore', () => {
 
   it('wraps replacement objects in reactive proxies', () => {
     const store = createCounter()
-    store.user = { name: 'Grace' }
+    store.setUser({ name: 'Grace' })
     expect(isReactive(store.user)).toBe(true)
 
-    store.user.name = 'Linus'
+    store.rename('Linus')
     expect(store.greeting).toBe('Hello Linus')
     expect(store.$state.user).toEqual({ name: 'Linus' })
   })
@@ -140,7 +150,7 @@ describe('defineStore', () => {
     })
 
     expect(runs).toBe(1)
-    store.user.name = 'Grace'
+    store.rename('Grace')
     expect(runs).toBe(2)
     store.increment()
     expect(runs).toBe(2)
@@ -156,7 +166,7 @@ describe('defineStore', () => {
     })
 
     expect(runs).toBe(1)
-    store.user.name = 'Grace'
+    store.rename('Grace')
     expect(runs).toBe(2)
     stop()
   })
@@ -169,9 +179,9 @@ describe('defineStore', () => {
       runs++
     })
 
-    store.user.name = 'Grace'
+    store.rename('Grace')
     expect(runs).toBe(1)
-    store.count = 1
+    store.setCount(1)
     expect(runs).toBe(2)
     stop()
   })
@@ -206,7 +216,7 @@ describe('defineStore', () => {
     ).toThrow(/symbol keys/)
   })
 
-  it('exposes a live, deeply reactive $state proxy', () => {
+  it('exposes a live, deeply reactive $state view', () => {
     const store = createCounter()
     expect(isReactive(store.$state)).toBe(true)
     expect(reactive(store.$state)).toBe(store.$state)
@@ -217,15 +227,15 @@ describe('defineStore', () => {
       items: [],
     })
 
-    store.$state.count = 4
-    expect(store.count).toBe(4)
+    store.setCount(4)
+    store.rename('Grace')
+    store.addItem('x')
+    expect(store.$state.count).toBe(4)
+    expect(store.$state.user.name).toBe('Grace')
+    expect(store.$state.items).toEqual(['x'])
 
-    store.$state.user.name = 'Grace'
-    expect(store.user.name).toBe('Grace')
-
-    store.$state.items.push('x')
-    expect(store.items).toEqual(['x'])
-
+    // The raw object underneath the proxy is the internal escape hatch
+    // (persistence); user code never reaches through `toRaw`.
     const raw = toRaw(store.$state) as Record<string, unknown>
     raw.count = 5
     expect(store.count).toBe(5)
@@ -238,40 +248,38 @@ describe('defineStore', () => {
       return { shared }
     })
 
-    second.shared.count = 3
-    expect(first.count).toBe(3)
-    first.user.name = 'Grace'
+    first.setCount(3)
+    expect(second.shared.count).toBe(3)
+    first.rename('Grace')
     expect(second.shared.user.name).toBe('Grace')
+
+    // Sharing exposes a read-only view; writes go through the owning store.
+    expect(() => {
+      ;(second.shared as any).count = 1
+    }).toThrow(/read-only/)
   })
 
   it('freezes the state key set at definition', () => {
-    const warn = silenceWarnings()
     const store = createCounter()
     const keys = Object.keys(store.$state)
 
-    ;(store as any).extra = 1
-    ;(store.$state as any).extra = 2
-    expect(Reflect.deleteProperty(store.$state, 'count')).toBe(true)
-    expect(
+    expect(() => {
+      ;(store as any).extra = 1
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.$state as any).extra = 2
+    }).toThrow(/read-only/)
+    expect(() => Reflect.deleteProperty(store.$state, 'count')).toThrow(
+      /read-only/,
+    )
+    expect(() =>
       Reflect.defineProperty(store.$state, 'extra', { value: 4 }),
-    ).toBe(true)
+    ).toThrow(/read-only/)
 
     expect('extra' in store).toBe(false)
     expect((store.$state as any).extra).toBeUndefined()
     expect(store.count).toBe(0)
     expect(Object.keys(store.$state)).toEqual(keys)
-    expect(warn).toHaveBeenCalled()
-  })
-
-  it('silently ignores unknown keys outside dev mode', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const store = createCounter()
-
-    ;(store as any).extra = 1
-    ;(store.$state as any).extra = 1
-
-    expect(warn).not.toHaveBeenCalled()
-    expect('extra' in store).toBe(false)
   })
 
   it('runs setup exactly once', () => {
@@ -291,14 +299,17 @@ describe('defineStore', () => {
     const definition = () => {
       runs += 1
       const value = signal(0)
-      return { value }
+      function setValue(next: number) {
+        value.value = next
+      }
+      return { value, setValue }
     }
     const first = defineStore(definition)
     const second = defineStore(definition)
 
     expect(runs).toBe(2)
     expect(first).not.toBe(second)
-    first.value = 1
+    first.setValue(1)
     expect(second.value).toBe(0)
   })
 
@@ -317,32 +328,63 @@ describe('defineStore', () => {
     expect(seen).toBeUndefined()
   })
 
-  it('ignores __proto__ on writes', () => {
+  it('rejects __proto__ on writes', () => {
     const store = createCounter()
 
-    expect(Reflect.set(store, '__proto__', { polluted: true })).toBe(true)
+    expect(() =>
+      Reflect.set(store, '__proto__', { polluted: true }),
+    ).toThrow(/read-only/)
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
   })
 
   it('rejects writes to getters, actions, special keys and unknown keys', () => {
-    const warn = silenceWarnings()
     const store = createCounter()
 
-    expect(Reflect.set(store, 'double', 1)).toBe(true)
+    expect(() => Reflect.set(store, 'double', 1)).toThrow(/read-only/)
     expect(store.double).toBe(0)
 
-    expect(Reflect.set(store, 'increment', () => undefined)).toBe(true)
+    expect(() => Reflect.set(store, 'increment', () => undefined)).toThrow(
+      /read-only/,
+    )
     expect(store.increment).toBeTypeOf('function')
 
-    expect(Reflect.set(store, '$state', {})).toBe(true)
+    expect(() => Reflect.set(store, '$state', {})).toThrow(/read-only/)
     expect(store.$state.count).toBe(0)
 
-    expect(Reflect.set(store, 'missing', 1)).toBe(true)
+    expect(() => Reflect.set(store, 'missing', 1)).toThrow(/read-only/)
     expect('missing' in store).toBe(false)
 
-    expect(Reflect.deleteProperty(store, 'count')).toBe(true)
+    expect(() => Reflect.deleteProperty(store, 'count')).toThrow(/read-only/)
     expect(store.count).toBe(0)
-    expect(warn).toHaveBeenCalled()
+  })
+
+  it('rejects direct writes to state and its nested values', () => {
+    const store = createCounter()
+
+    expect(() => {
+      ;(store as any).count = 1
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store as any).user = { name: 'Grace' }
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.user as any).name = 'Grace'
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.$state as any).count = 1
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.items as unknown as string[]).push('x')
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.items as unknown as string[]).splice(0, 1)
+    }).toThrow(/read-only/)
+    expect(() => {
+      ;(store.items as unknown as string[])[0] = 'x'
+    }).toThrow(/read-only/)
+
+    store.increment()
+    expect(store.count).toBe(1)
   })
 
   it('has no Pinia store surface', () => {
@@ -384,11 +426,10 @@ describe('defineStore', () => {
       enumerable: true,
     })
     expect(count?.get?.()).toBe(0)
-    count?.set?.(2)
-    expect(store.count).toBe(2)
+    expect(count?.set).toBeUndefined()
 
     const double = Object.getOwnPropertyDescriptor(store, 'double')
-    expect(double?.get?.()).toBe(4)
+    expect(double?.get?.()).toBe(0)
     expect(double?.set).toBeUndefined()
 
     const increment = Object.getOwnPropertyDescriptor(store, 'increment')
