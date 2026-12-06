@@ -1,9 +1,18 @@
-import { describe, expect, it, vi } from 'vitest'
-import { connectPage } from '../src/page'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindData, getBinding } from '../src/binding'
+import { defineConfig, uninstall } from '../src/config'
+import { setDevMode } from '../src/env'
+import { flushTaskQueue } from '../src/scheduler'
+import { resetSelectionState, selectState } from '../src/selection'
 import { computed, signal } from '../src/signals'
 import { defineStore } from '../src/store'
-import { flushTaskQueue } from '../src/scheduler'
 import { instantiate } from './helpers'
+
+const g = globalThis as any
+
+let capturedPage: any
+let originalPage: any
+let originalComponent: any
 
 function createStore() {
   return defineStore(() => {
@@ -20,306 +29,264 @@ function createStore() {
   })
 }
 
-describe('connectPage', () => {
-  it('auto-maps state/getters, exposes actions and sets $store', () => {
-    const store = createStore()
-    const options = connectPage({ store, data: { local: true } })
+function capturePage(options: unknown) {
+  capturedPage = options
+}
 
-    expect(options.data).toEqual({
-      local: true,
-      count: 0,
-      user: { name: 'Ada' },
-      double: 0,
+function captureComponent(options: unknown) {
+  return options
+}
+
+beforeEach(() => {
+  originalPage = g.Page
+  originalComponent = g.Component
+  capturedPage = undefined
+  g.Page = capturePage
+  g.Component = captureComponent
+})
+
+afterEach(() => {
+  uninstall()
+  resetSelectionState()
+  g.Page = originalPage
+  g.Component = originalComponent
+  setDevMode(false)
+})
+
+describe('selectState pages', () => {
+  it('turns selections into initial data and binds after onLoad', () => {
+    const store = createStore()
+    defineConfig()
+
+    g.Page({
+      data: {
+        title: 'Counter',
+        count: selectState(() => store.count),
+        double: selectState(() => store.double),
+        user: selectState(() => store.user),
+      },
+      increment: store.increment,
+      rename: store.rename,
+      onLoad() {
+        this.increment()
+      },
     })
 
-    const page = instantiate(options)
-    options.onLoad.call(page, {})
+    const options = capturedPage
+    expect(options.data).toEqual({
+      title: 'Counter',
+      count: 0,
+      double: 0,
+      user: { name: 'Ada' },
+    })
+    expect(
+      Object.values(options.data).every(
+        (value) =>
+          typeof value !== 'object' ||
+          (value !== null &&
+            (Array.isArray(value) || Object.keys(value).length > 0)),
+      ),
+    ).toBe(true)
+    expect(typeof options.onUnload).toBe('function')
 
-    expect(page.$store).toBe(store)
-    expect(typeof page.increment).toBe('function')
-    expect(typeof page.rename).toBe('function')
+    const page = instantiate(options)
+    expect(getBinding(page)).toBeUndefined()
+    options.onLoad.call(page)
+
+    expect(store.count).toBe(1)
+    expect(getBinding(page)?.keys).toEqual(['count', 'double', 'user'])
+    flushTaskQueue()
+    expect(page.data).toMatchObject({ count: 1, double: 2 })
 
     page.increment(2)
     flushTaskQueue()
-    expect(page.data).toMatchObject({ count: 2, double: 4 })
+    expect(page.data.count).toBe(3)
+    expect(page.data.double).toBe(6)
 
-    store.rename('Grace')
+    page.rename('Grace')
     flushTaskQueue()
     expect(page.data.user.name).toBe('Grace')
 
     options.onUnload.call(page)
-    store.increment()
-    flushTaskQueue()
-    expect(page.data.count).toBe(2)
+    expect(getBinding(page)).toBeUndefined()
   })
 
-  it('skips getters whose value cannot be sent with setData', () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const store = defineStore(() => {
-      const count = signal(0)
-      const lookup = computed(() => new Map([['a', count.value]]))
-      function increment() {
-        count.value = count.value + 1
-      }
-      return { count, lookup, increment }
-    })
-
-    try {
-      const options = connectPage({ store })
-      expect(options.data).not.toHaveProperty('lookup')
-      expect(options.data).toMatchObject({ count: 0 })
-
-      const page = instantiate(options)
-      options.onLoad.call(page, {})
-      page.increment()
-      flushTaskQueue()
-      page.increment()
-      flushTaskQueue()
-
-      expect(page.data).toMatchObject({ count: 2 })
-      expect(errorSpy).toHaveBeenCalledTimes(1)
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('data key "lookup"'),
-        expect.any(Error),
-      )
-    } finally {
-      errorSpy.mockRestore()
-    }
-  })
-
-  it('supports an explicit view without setting $store', () => {
+  it('does not bind or send data for unselected store fields', () => {
     const store = createStore()
-    const options = connectPage({
-      store: () => ({
-        total: store.count,
-        label: `${store.user.name}: ${store.double}`,
-        add: store.increment,
-      }),
-      data: { local: true },
-      onLoad() {
-        this.add(3)
+    defineConfig()
+
+    g.Page({
+      data: {
+        count: selectState(() => store.count),
       },
+      increment: store.increment,
     })
 
-    expect(options.data).toEqual({
-      local: true,
-      total: 0,
-      label: 'Ada: 0',
-    })
-
-    const page = instantiate(options)
-    options.onLoad.call(page)
-
-    expect(page.$store).toBeUndefined()
-    expect(typeof page.add).toBe('function')
-    expect(page.increment).toBeUndefined()
-
+    const page = instantiate(capturedPage)
+    capturedPage.onLoad.call(page)
+    page.increment()
     flushTaskQueue()
-    expect(page.data).toMatchObject({ total: 3, label: 'Ada: 6' })
+    page.calls.length = 0
 
     store.rename('Grace')
     flushTaskQueue()
-    expect(page.data.label).toBe('Grace: 6')
-
-    page.add(1)
-    flushTaskQueue()
-    expect(page.data.total).toBe(4)
-
-    options.onUnload.call(page)
+    expect(page.calls).toEqual([])
+    expect(page.data.count).toBe(1)
   })
 
-  it('binds nothing for an empty view', () => {
-    const options = connectPage({ store: () => ({}) })
-
-    expect(options.data).toEqual({})
-    const page = instantiate(options)
-    options.onLoad.call(page)
-    expect(page.$store).toBeUndefined()
-    expect(page.increment).toBeUndefined()
-    options.onUnload.call(page)
+  it('passes options without selections through as the same object', () => {
+    defineConfig()
+    const raw = { data: { local: 1 }, onLoad() {} }
+    g.Page(raw)
+    expect(capturedPage).toBe(raw)
   })
 
-  it('rejects data collisions with page data', () => {
+  it('binds even when the user onLoad throws', () => {
     const store = createStore()
-    expect(() => connectPage({ store, data: { count: 99 } })).toThrow(
-      /Cannot bind data key "count"/,
-    )
+    defineConfig()
     expect(() =>
-      connectPage({
-        store: () => ({ count: store.count }),
-        data: { count: 99 },
+      g.Page({
+        data: { count: selectState(() => store.count) },
+        onLoad() {
+          throw new Error('boom')
+        },
       }),
-    ).toThrow(/Cannot bind data key "count"/)
+    ).not.toThrow()
   })
 
-  it('rejects method collisions with page methods', () => {
+  it('binds when a page has no user lifecycle hooks', () => {
     const store = createStore()
-    expect(() =>
-      connectPage({
-        store,
-        increment() {},
-      }),
-    ).toThrow(/Cannot expose action "increment"/)
+    defineConfig()
+    g.Page({ data: { count: selectState(() => store.count) } })
 
-    expect(() =>
-      connectPage({
-        store: () => ({ add: store.increment }),
-        add() {},
-      }),
-    ).toThrow(/Cannot expose action "add"/)
+    const page = instantiate(capturedPage)
+    expect(() => capturedPage.onLoad.call(page)).not.toThrow()
+    expect(() => capturedPage.onUnload.call(page)).not.toThrow()
+    expect(getBinding(page)).toBeUndefined()
   })
 
-  it('rejects reserved action names', () => {
-    const reserved = defineStore(() => {
-      const value = signal(1)
-      function onLoad() {
-        value.value = value.value + 1
-      }
-      return { value, onLoad }
-    })
-    expect(() => connectPage({ store: reserved })).toThrow(/reserved/)
-
-    const runtime = defineStore(() => {
-      const value = signal(1)
-      function setData() {
-        value.value = value.value + 1
-      }
-      return { value, setData }
-    })
-    expect(() => connectPage({ store: runtime })).toThrow(/reserved/)
-
+  it('rejects nested selections and does not leak a marker', () => {
     const store = createStore()
+    defineConfig()
+
     expect(() =>
-      connectPage({
-        store: () => ({ $state: store.increment }),
+      g.Page({
+        data: {
+          nested: { count: selectState(() => store.count) },
+        },
+      }),
+    ).toThrow(/top level of `data`/)
+  })
+
+  it('rejects selections under unsafe data keys', () => {
+    const store = createStore()
+    defineConfig()
+
+    expect(() =>
+      g.Page({
+        data: { 'user.name': selectState(() => store.count) },
+      }),
+    ).toThrow(/Invalid data key/)
+  })
+
+  it('rejects store actions under reserved or colliding names', () => {
+    const store = createStore()
+    defineConfig()
+
+    expect(() =>
+      g.Page({
+        data: { count: selectState(() => store.count) },
+        onLoad: store.increment,
       }),
     ).toThrow(/reserved/)
-  })
 
-  it('rejects a page-defined $store in automatic mode', () => {
-    const store = createStore()
     expect(() =>
-      connectPage({
-        store,
-        $store() {},
+      g.Page({
+        data: { count: selectState(() => store.count) },
+        count: store.increment,
       }),
-    ).toThrow(/\$store/)
+    ).toThrow(/data already defines it/)
+
     expect(() =>
-      connectPage({
-        store,
-        data: { $store: 'mine' },
+      g.Page({
+        data: { count: selectState(() => store.count) },
+        'user.name': store.increment,
       }),
-    ).toThrow(/\$store/)
+    ).toThrow(/not a valid method name/)
   })
 
-  it('leaves $store alone in view mode', () => {
-    const store = createStore()
-    const options = connectPage({
-      store: () => ({ count: store.count }),
-      data: { $store: 'mine' },
-    })
-    expect(options.data.$store).toBe('mine')
-  })
-
-  it('throws for invalid configuration and unsafe keys', () => {
-    expect(() => connectPage(undefined as never)).toThrow(/options object/)
-    expect(() => connectPage({ store: undefined as never })).toThrow(/store/)
-    expect(() => connectPage({ store: () => null as never })).toThrow(
-      /plain object/,
-    )
-    expect(() => connectPage({ store: () => [] as never })).toThrow(
-      /plain object/,
-    )
-    expect(() =>
-      connectPage({ store: () => ({ 'user.name': 'Ada' }) }),
-    ).toThrow(/Invalid data key/)
-    expect(() =>
-      connectPage({ store: () => ({ 'a.b': () => {} }) }),
-    ).toThrow(/Invalid action key/)
-    expect(() => connectPage({ store: 'counter' as never })).toThrow(
-      /store instance/,
-    )
-    expect(() => connectPage({ store: 1 as never })).toThrow(/store instance/)
-    expect(() => connectPage({ store: [1, 2] as never })).toThrow(
-      /store instance/,
-    )
-  })
-
-  it('reports runtime view errors and keeps the last good data', () => {
-    const store = createStore()
+  it('reports a selectState field that conflicts with a manual binding', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    let broken = false
-    try {
-      const options = connectPage({
-        store: () => {
-          const count = store.count
-          if (broken) throw new Error('boom')
-          return { count }
-        },
-      })
-
-      const page = instantiate(options)
-      options.onLoad.call(page)
-
-      broken = true
-      store.increment()
-      flushTaskQueue()
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('store view'),
-        expect.any(Error),
-      )
-      expect(page.data.count).toBe(0)
-
-      broken = false
-      store.increment()
-      flushTaskQueue()
-      expect(page.data.count).toBe(2)
-      options.onUnload.call(page)
-    } finally {
-      errorSpy.mockRestore()
-    }
-  })
-
-  it('freezes the view shape after registration', () => {
     const store = createStore()
-    let extra = false
-    let hideCount = false
-    const options = connectPage({
-      store: () => {
-        const view: Record<string, unknown> = { count: store.count }
-        if (extra) view.extra = 'new'
-        if (hideCount) delete view.count
-        return view
+    defineConfig()
+
+    g.Page({
+      data: { count: selectState(() => store.count) },
+      onLoad() {
+        this.manual = bindData(this, { other: () => 1 })
       },
     })
 
-    const page = instantiate(options)
-    options.onLoad.call(page)
+    const page = instantiate(capturedPage)
+    capturedPage.onLoad.call(page)
 
-    extra = true
-    store.increment()
-    flushTaskQueue()
-    expect(page.data.count).toBe(1)
-    expect(page.data.extra).toBeUndefined()
-
-    hideCount = true
-    store.increment()
-    flushTaskQueue()
-    expect(page.data.count).toBe(1)
-
-    extra = false
-    hideCount = false
-    store.increment()
-    flushTaskQueue()
-    expect(page.data.count).toBe(3)
-    options.onUnload.call(page)
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('selectState'),
+      expect.objectContaining({ message: expect.stringContaining('existing binding') }),
+    )
+    page.manual.dispose()
+    errorSpy.mockRestore()
   })
 
-  it('tolerates pages without user lifecycle hooks', () => {
+  it('does not treat user functions as store actions', () => {
+    defineConfig()
+    g.Page({
+      data: { local: 1 },
+      onLoad() {},
+      helper() {},
+    })
+    expect(capturedPage.helper).toBeTypeOf('function')
+  })
+
+  it('rejects a store action placed in data', () => {
     const store = createStore()
-    const options = connectPage({ store })
-    const page = instantiate(options)
-    expect(() => options.onLoad.call(page)).not.toThrow()
-    expect(() => options.onUnload.call(page)).not.toThrow()
+    defineConfig()
+
+    expect(() =>
+      g.Page({
+        data: {
+          title: 'Counter',
+          increment: store.increment,
+        },
+      }),
+    ).toThrow(/in page data/)
+  })
+})
+
+describe('selectState installation check', () => {
+  it('reports markers that never reach a Page/Component', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    selectState(() => 1)
+    flushTaskQueue()
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('selectState'),
+      expect.any(Error),
+    )
+    errorSpy.mockRestore()
+  })
+
+  it('stays quiet when the marker is consumed in the same turn', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = createStore()
+    defineConfig()
+    g.Page({ data: { count: selectState(() => store.count) } })
+    flushTaskQueue()
+    expect(errorSpy).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+  })
+
+  it('rejects a non-function reader', () => {
+    expect(() => selectState(1 as never)).toThrow(/reader function/)
   })
 })

@@ -7,6 +7,7 @@ import {
   defineStore,
   effect,
   persistStore,
+  selectState,
   signal,
   snapshot,
   untracked,
@@ -91,9 +92,9 @@ const interfaceDouble: number = fromInterface.double
 void interfaceDouble
 
 const typedState: {
-  count: number
-  user: { name: string }
-  items: string[]
+  readonly count: number
+  readonly user: { readonly name: string }
+  readonly items: readonly string[]
 } = counter.$state
 void typedState
 
@@ -106,9 +107,16 @@ void doubled
 void label
 void user
 
+// @ts-expect-error state is read-only from outside actions
 counter.count = 2
+// @ts-expect-error nested state is read-only
 counter.user.name = 'Grace'
+// @ts-expect-error state is read-only
 counter.user = { name: 'Linus' }
+// @ts-expect-error $state is read-only
+counter.$state.count = 1
+// @ts-expect-error arrays in state are readonly
+counter.items.push('x')
 counter.increment(2)
 counter.rename('Grace')
 const readValue: number = counter.read()
@@ -126,7 +134,7 @@ counter.$dispose()
 void counter.$disposed
 // @ts-expect-error $state only contains state keys
 counter.$state.missing = 1
-// @ts-expect-error $subscribe was removed; use effect() with $state
+// @ts-expect-error $subscribe is not part of the store surface
 counter.$subscribe(() => {})
 // @ts-expect-error $reset is not part of the store surface
 counter.$reset()
@@ -143,18 +151,14 @@ const configOptions: DefineConfigOptions = {
 defineConfig(configOptions)
 
 Page({
-  store: counter,
-  onLoad() {
-    void this.$store
+  data: {
+    count: selectState(() => counter.count),
+    label: selectState(() => counter.label),
   },
-})
-
-Page({
-  store: () => ({
-    count: counter.count,
-    label: `${counter.user.name}: ${counter.double}`,
-    increment: counter.increment,
-  }),
+  increment: counter.increment,
+  onLoad() {
+    this.increment()
+  },
 })
 
 const local = signal({ value: 0 })
@@ -182,8 +186,9 @@ void batched
 const untrackedValue: number = untracked(() => counter.count)
 void untrackedValue
 
+const localCount = signal(0)
 const doubleCount = action((step: number) => {
-  counter.count += step
+  localCount.value += step
 })
 const actionResult: void = doubleCount(2)
 void actionResult

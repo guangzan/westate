@@ -1,303 +1,268 @@
-import { describe, expect, it, vi } from 'vitest'
-import { connectComponent } from '../src/component'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getBinding } from '../src/binding'
-import { signal } from '../src/signals'
-import { defineStore } from '../src/store'
+import { defineConfig, uninstall } from '../src/config'
+import { setDevMode } from '../src/env'
 import { flushTaskQueue } from '../src/scheduler'
+import { resetSelectionState, selectState } from '../src/selection'
+import { computed, signal } from '../src/signals'
+import { defineStore } from '../src/store'
 import { instantiate } from './helpers'
+
+const g = globalThis as any
+
+let capturedComponent: any
+let originalPage: any
+let originalComponent: any
 
 function createStore() {
   return defineStore(() => {
     const user = signal({ name: 'Ada' })
     const count = signal(0)
+    const double = computed(() => count.value * 2)
     function rename(name: string) {
       user.value.name = name
     }
-    function increment() {
-      count.value = count.value + 1
+    function increment(step = 1) {
+      count.value += step
     }
-    return { user, count, rename, increment }
+    return { user, count, double, rename, increment }
   })
 }
 
-describe('connectComponent', () => {
-  it('auto-maps state, injects methods and sets $store', () => {
-    const store = createStore()
-    const userAttached = vi.fn()
-    const userDetached = vi.fn()
+beforeEach(() => {
+  originalPage = g.Page
+  originalComponent = g.Component
+  capturedComponent = undefined
+  g.Page = () => {}
+  g.Component = (options: unknown) => {
+    capturedComponent = options
+  }
+})
 
-    const options = connectComponent({
-      store,
-      data: { local: true },
-      properties: {
-        compact: { type: Boolean, value: false },
-      },
-      methods: {
-        existing() {
-          return 'existing'
-        },
+afterEach(() => {
+  uninstall()
+  resetSelectionState()
+  g.Page = originalPage
+  g.Component = originalComponent
+  setDevMode(false)
+})
+
+function mount(options: any) {
+  const component = instantiate(options)
+  ;(options.lifetimes ?? options).attached.call(component)
+  return component
+}
+
+function unmount(options: any, component: any) {
+  ;(options.lifetimes ?? options).detached.call(component)
+}
+
+describe('selectState components', () => {
+  it('binds selections in attached and disposes in detached', () => {
+    const store = createStore()
+    defineConfig()
+
+    g.Component({
+      properties: { compact: { type: Boolean, value: false } },
+      data: {
+        label: '关注',
+        name: selectState(() => store.user.name),
+        count: selectState(() => store.count),
+        double: selectState(() => store.double),
       },
       lifetimes: {
-        attached() {
-          userAttached()
-        },
-        detached() {
-          userDetached()
-        },
+        attached: vi.fn(),
+        detached: vi.fn(),
       },
-    })
-
-    expect(options.data).toEqual({
-      local: true,
-      user: { name: 'Ada' },
-      count: 0,
-    })
-    expect(typeof options.methods.rename).toBe('function')
-    expect(typeof options.methods.increment).toBe('function')
-    expect(options.methods.existing()).toBe('existing')
-
-    const component = instantiate(options)
-    options.lifetimes!.attached.call(component)
-    expect(userAttached).toHaveBeenCalledTimes(1)
-    expect(component.$store).toBe(store)
-
-    component.rename('Grace')
-    flushTaskQueue()
-    expect(component.data.user.name).toBe('Grace')
-
-    store.increment()
-    flushTaskQueue()
-    expect(component.data.count).toBe(1)
-
-    options.lifetimes!.detached.call(component)
-    expect(userDetached).toHaveBeenCalledTimes(1)
-
-    store.increment()
-    flushTaskQueue()
-    expect(component.data.count).toBe(1)
-  })
-
-  it('supports an explicit view without setting $store', () => {
-    const store = createStore()
-    const options = connectComponent({
-      store: () => ({
-        name: store.user.name,
-        count: store.count,
-        add: store.increment,
-      }),
-      properties: {
-        compact: { type: Boolean, value: false },
-      },
-      data: { label: '关注' },
       methods: {
-        onFollow() {
-          return this.add()
-        },
+        increment: store.increment,
+        rename: store.rename,
       },
     })
 
+    const options = capturedComponent
     expect(options.data).toEqual({
       label: '关注',
       name: 'Ada',
       count: 0,
+      double: 0,
     })
-    expect(typeof options.methods.add).toBe('function')
 
-    const component = instantiate(options)
-    options.lifetimes!.attached.call(component)
-    expect(component.$store).toBeUndefined()
+    const component = mount(options)
+    expect(getBinding(component)?.keys).toEqual(['name', 'count', 'double'])
 
-    component.add()
+    component.increment(2)
     flushTaskQueue()
-    expect(component.data.count).toBe(1)
+    expect(component.data.count).toBe(2)
+    expect(component.data.double).toBe(4)
 
     store.rename('Grace')
     flushTaskQueue()
     expect(component.data.name).toBe('Grace')
-    options.lifetimes!.detached.call(component)
-  })
 
-  it('rejects data collisions with component data and properties', () => {
-    const store = createStore()
-    expect(() =>
-      connectComponent({ store, data: { count: 1 } }),
-    ).toThrow(/Cannot bind data key "count"/)
-    expect(() =>
-      connectComponent({ store, properties: { count: { type: Number } } }),
-    ).toThrow(/Cannot bind data key "count"/)
-    expect(() =>
-      connectComponent({
-        store: () => ({ name: store.user.name }),
-        properties: { name: { type: String } },
-      }),
-    ).toThrow(/Cannot bind data key "name"/)
-  })
-
-  it('rejects method collisions', () => {
-    const store = createStore()
-    expect(() =>
-      connectComponent({
-        store,
-        methods: { increment() {} },
-      }),
-    ).toThrow(/Cannot expose action "increment"/)
-
-    expect(() =>
-      connectComponent({
-        store: () => ({ add: store.increment }),
-        methods: { add() {} },
-      }),
-    ).toThrow(/Cannot expose action "add"/)
-  })
-
-  it('rejects reserved action names', () => {
-    const reserved = defineStore(() => {
-      const value = signal(1)
-      function attached() {
-        value.value = value.value + 1
-      }
-      return { value, attached }
-    })
-    expect(() => connectComponent({ store: reserved })).toThrow(/reserved/)
-  })
-
-  it('rejects a component-defined $store in automatic mode', () => {
-    const store = createStore()
-    expect(() =>
-      connectComponent({ store, methods: { $store() {} } }),
-    ).toThrow(/\$store/)
-    expect(() =>
-      connectComponent({ store, data: { $store: 'mine' } }),
-    ).toThrow(/\$store/)
-    expect(() =>
-      connectComponent({ store, properties: { $store: { type: String } } }),
-    ).toThrow(/\$store/)
-  })
-
-  it('leaves $store alone in view mode', () => {
-    const store = createStore()
-    const options = connectComponent({
-      store: () => ({ count: store.count }),
-      data: { $store: 'mine' },
-    })
-    expect(options.data.$store).toBe('mine')
-  })
-
-  it('throws at attach time if the instance already has $store', () => {
-    const store = createStore()
-    const options = connectComponent({ store })
-    const component = instantiate(options)
-    component.$store = 'existing'
-    expect(() => options.lifetimes!.attached.call(component)).toThrow(/\$store/)
-  })
-
-  it('wraps lifetimes and registers a binding afterwards', () => {
-    const store = createStore()
-    let storeInAttached: unknown
-    const options = connectComponent({
-      store,
-      lifetimes: {
-        attached(this: any) {
-          storeInAttached = this.$store
-        },
-      },
-    })
-
-    const component = instantiate(options)
+    unmount(options, component)
     expect(getBinding(component)).toBeUndefined()
-    options.lifetimes!.attached.call(component)
-    expect(storeInAttached).toBe(store)
-    expect(getBinding(component)?.keys).toEqual(['user', 'count'])
-    options.lifetimes!.detached.call(component)
-    expect(getBinding(component)).toBeUndefined()
-  })
-
-  it('supports legacy attached/detached definitions', () => {
-    const store = createStore()
-    const attached = vi.fn()
-    const detached = vi.fn()
-    const options = connectComponent({ store, attached, detached })
-
-    const component = instantiate(options)
-    options.attached!.call(component)
-    expect(attached).toHaveBeenCalledTimes(1)
-
-    store.increment()
-    flushTaskQueue()
-    expect(component.data.count).toBe(1)
-
-    options.detached!.call(component)
-    expect(detached).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps a legacy attached hook alongside other lifetimes', () => {
-    const store = createStore()
-    const attached = vi.fn()
-    const created = vi.fn()
-    const options = connectComponent({
-      store,
-      lifetimes: { created },
-      attached,
-    })
-
-    expect(typeof options.attached).toBe('function')
-    const component = instantiate(options)
-    options.attached!.call(component)
-    expect(attached).toHaveBeenCalledTimes(1)
-
-    store.increment()
-    flushTaskQueue()
-    expect(component.data.count).toBe(1)
-    options.lifetimes!.detached.call(component)
   })
 
   it('adds modern lifetimes when none are defined', () => {
     const store = createStore()
-    const options = connectComponent({ store })
-    expect(typeof options.lifetimes!.attached).toBe('function')
-    expect(typeof options.lifetimes!.detached).toBe('function')
+    defineConfig()
+    g.Component({
+      data: { count: selectState(() => store.count) },
+      methods: { increment: store.increment },
+    })
 
-    const component = instantiate(options)
-    options.lifetimes!.attached.call(component)
-    store.increment()
+    const options = capturedComponent
+    expect(typeof options.lifetimes.attached).toBe('function')
+    expect(typeof options.lifetimes.detached).toBe('function')
+    const component = mount(options)
+    component.increment()
     flushTaskQueue()
     expect(component.data.count).toBe(1)
-    options.lifetimes!.detached.call(component)
+    unmount(options, component)
   })
 
-  it('only binds once when both lifetime styles run', () => {
+  it('supports top-level attached/detached definitions', () => {
     const store = createStore()
-    const options = connectComponent({
-      store,
-      lifetimes: {
-        attached() {},
-      },
+    defineConfig()
+    const attached = vi.fn()
+    const detached = vi.fn()
+
+    g.Component({
+      data: { count: selectState(() => store.count) },
+      methods: { increment: store.increment },
+      attached,
+      detached,
     })
-    const component = instantiate(options)
-    options.lifetimes!.attached.call(component)
-    const binding = getBinding(component)
-    options.lifetimes!.attached.call(component)
-    expect(getBinding(component)).toBe(binding)
-    options.lifetimes!.detached.call(component)
+
+    const options = capturedComponent
+    const component = mount(options)
+    expect(attached).toHaveBeenCalledTimes(1)
+    component.increment()
+    flushTaskQueue()
+    expect(component.data.count).toBe(1)
+    unmount(options, component)
+    expect(detached).toHaveBeenCalledTimes(1)
   })
 
-  it('throws for invalid configuration and unsafe view keys', () => {
-    expect(() => connectComponent(undefined as never)).toThrow(/options object/)
-    expect(() => connectComponent({ store: undefined as never })).toThrow(
-      /store/,
-    )
-    expect(() => connectComponent({ store: () => null as never })).toThrow(
-      /plain object/,
-    )
+  it('wraps lifetimes.attached even when a top-level hook also exists', () => {
+    const store = createStore()
+    defineConfig()
+    const modernAttached = vi.fn()
+    const topLevelAttached = vi.fn()
+    const created = vi.fn()
+
+    g.Component({
+      data: { count: selectState(() => store.count) },
+      methods: { increment: store.increment },
+      attached: topLevelAttached,
+      lifetimes: { attached: modernAttached, created },
+    })
+
+    const options = capturedComponent
+    const component = mount(options)
+    expect(modernAttached).toHaveBeenCalledTimes(1)
+    expect(topLevelAttached).not.toHaveBeenCalled()
+    expect(options.attached).toBe(topLevelAttached)
+    expect(options.lifetimes.created).toBe(created)
+    component.increment()
+    flushTaskQueue()
+    expect(component.data.count).toBe(1)
+    unmount(options, component)
+  })
+
+  it('binds only once when attached runs twice', () => {
+    const store = createStore()
+    defineConfig()
+    g.Component({
+      data: { count: selectState(() => store.count) },
+    })
+
+    const component = instantiate(capturedComponent)
+    capturedComponent.lifetimes.attached.call(component)
+    const binding = getBinding(component)
+    capturedComponent.lifetimes.attached.call(component)
+    expect(getBinding(component)).toBe(binding)
+    capturedComponent.lifetimes.detached.call(component)
+  })
+
+  it('rejects store actions declared outside methods', () => {
+    const store = createStore()
+    defineConfig()
+
     expect(() =>
-      connectComponent({ store: () => ({ 'a.b': 1 }) }),
-    ).toThrow(/Invalid data key/)
+      g.Component({
+        data: { count: selectState(() => store.count) },
+        increment: store.increment,
+      }),
+    ).toThrow(/put it in `methods`/)
+  })
+
+  it('rejects reserved and colliding method names', () => {
+    const store = createStore()
+    defineConfig()
+
     expect(() =>
-      connectComponent({ store: () => ({ 'a.b': () => {} }) }),
-    ).toThrow(/Invalid action key/)
-    expect(() => connectComponent({ store: 'counter' as never })).toThrow(
-      /store instance/,
-    )
-    expect(() => connectComponent({ store: {} as never })).not.toThrow()
+      g.Component({
+        data: { count: selectState(() => store.count) },
+        methods: { attached: store.increment },
+      }),
+    ).toThrow(/reserved/)
+
+    expect(() =>
+      g.Component({
+        data: { count: selectState(() => store.count) },
+        methods: { count: store.increment },
+      }),
+    ).toThrow(/data already defines it/)
+  })
+
+  it('rejects nested selections', () => {
+    const store = createStore()
+    defineConfig()
+
+    expect(() =>
+      g.Component({
+        data: { nested: { count: selectState(() => store.count) } },
+      }),
+    ).toThrow(/top level of `data`/)
+  })
+
+  it('rejects a store action placed in data', () => {
+    const store = createStore()
+    defineConfig()
+
+    expect(() =>
+      g.Component({
+        data: { increment: store.increment },
+      }),
+    ).toThrow(/in component data/)
+  })
+
+  it('rejects a selected key that collides with a property', () => {
+    const store = createStore()
+    defineConfig()
+
+    expect(() =>
+      g.Component({
+        properties: { count: { type: Number, value: 0 } },
+        data: { count: selectState(() => store.count) },
+      }),
+    ).toThrow(/property already defines it/)
+  })
+})
+
+describe('bindData still works alongside selectState', () => {
+  it('manual binding is untouched by the constructor patch', async () => {
+    const store = createStore()
+    defineConfig()
+    const { bindData } = await import('../src/binding')
+    const component = instantiate({ data: { row: { id: 1 } } })
+    const handle = bindData(component, {
+      row: () => ({ id: store.count }),
+    })
+    flushTaskQueue()
+    expect(component.data.row.id).toBe(0)
+    handle.dispose()
   })
 })

@@ -3,7 +3,8 @@ import { reportError, warn } from './env'
 import { getByPath, parsePath, setByPath } from './path'
 import { batch, effect, type EffectStop } from './reactivity'
 import { snapshot } from './reactive'
-import { getHost } from './shared'
+import { getHost, getShared } from './shared'
+import type { DeepReadonly, DeepWritable } from './store'
 
 /** A value that may be returned synchronously or asynchronously. */
 export type MaybePromise<T> = T | PromiseLike<T>
@@ -31,12 +32,16 @@ export interface PersistOptions<S extends object> {
    * return synchronously. Requires `apply`, because automatic restoration
    * only supports the whole state or `paths`.
    */
-  selector?: (state: PersistState<S>) => unknown
+  selector?: (state: DeepReadonly<PersistState<S>>) => unknown
   /**
    * Custom restore function over state only. Takes precedence over automatic
-   * restoration.
+   * restoration. This is the one place outside a store action where state may
+   * be written; keep it to restoring saved data.
    */
-  apply?: (state: PersistState<S>, saved: unknown) => MaybePromise<void>
+  apply?: (
+    state: DeepWritable<PersistState<S>>,
+    saved: unknown,
+  ) => MaybePromise<void>
   /** Debounce delay in milliseconds. Default 100. */
   debounce?: number
   /** Schema version written to storage. Default 1. */
@@ -209,6 +214,21 @@ const memoryStorage = new Map<string, string>()
 
 function getState<S extends object>(store: S): PersistState<S> {
   return ((store as { $state?: unknown }).$state ?? store) as PersistState<S>
+}
+
+/**
+ * Returns the writable state used by restoration. Stores expose a read-only
+ * `$state`; the internal writable proxy is registered when they are defined.
+ */
+function getWritableState<S extends object>(
+  store: S,
+): DeepWritable<PersistState<S>> {
+  const internal = getShared().storeStates.get(store as object)
+  if (internal !== undefined) {
+    return internal as DeepWritable<PersistState<S>>
+  }
+  return ((store as { $state?: unknown }).$state ??
+    store) as DeepWritable<PersistState<S>>
 }
 
 function hasOwn(target: object, key: PropertyKey): boolean {
@@ -393,7 +413,7 @@ async function restore<S extends object>(
   options: PersistOptions<S>,
 ): Promise<void> {
   if (options.apply) {
-    await options.apply(getState(store), saved)
+    await options.apply(getWritableState(store), saved)
     return
   }
 
@@ -403,7 +423,7 @@ async function restore<S extends object>(
         '[westate] persistStore(): saved data for `paths` is not an object.',
       )
     }
-    const state = getState(store)
+    const state = getWritableState(store)
     const pending: Array<{ path: string; value: unknown }> = []
     for (const path of options.paths!) {
       if (Object.prototype.hasOwnProperty.call(saved, path)) {
@@ -476,7 +496,7 @@ async function restore<S extends object>(
     )
   }
 
-  const state = getState(store)
+  const state = getWritableState(store)
   if (state !== null && typeof state === 'object') {
     const target = state as Record<string, unknown>
     batch(() => {
@@ -544,8 +564,13 @@ function readEnvelope(
     )
     return undefined
   }
-  // Legacy: a bare state object.
-  return { __westate__: 1, v: 0, d: parsed }
+
+  onError(
+    new TypeError(
+      '[westate] persistStore(): stored value is not a westate envelope.',
+    ),
+  )
+  return undefined
 }
 
 /**
@@ -620,7 +645,11 @@ export async function persistStore<S extends object>(
   }
 
   const read = (): unknown => {
-    if (options.selector) return options.selector(getState(store))
+    if (options.selector) {
+      return options.selector(
+        getState(store) as DeepReadonly<PersistState<S>>,
+      )
+    }
     if (options.paths) {
       const state = getState(store)
       const selected: Record<string, unknown> = {}

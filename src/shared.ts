@@ -6,7 +6,6 @@
  * observe the same reactive node maps, scheduler queue and dev-mode flag.
  */
 import type { ReactiveCore, RawSignal } from './core'
-import type { StoreMeta } from './meta'
 
 /** Narrow, internal view of a live page/component binding. */
 export interface BindingRecord {
@@ -43,7 +42,26 @@ export interface SharedState {
   proxyNode: WeakMap<object, ReactiveNode>
   rawNode: WeakMap<object, ReactiveNode>
   markedRaw: WeakSet<object>
-  storeMeta: WeakMap<object, StoreMeta>
+  /** Read-only views keyed by their reactive proxy. */
+  readonlyViews: WeakMap<object, object>
+  /** The reactive proxy behind each read-only view. */
+  readonlySources: WeakMap<object, object>
+  /** Writable `$state` proxies keyed by their store. */
+  storeStates: WeakMap<object, object>
+  /** `selectState()` markers mapped to their reader closures. */
+  selections: WeakMap<object, () => unknown>
+  /** Markers awaiting a Page/Component registration in the current tick. */
+  pendingSelections: Set<object>
+  /** Whether a pending-marker check is already queued. */
+  selectionCheckScheduled: boolean
+  /** Incremented to invalidate a previously queued pending-marker check. */
+  selectionCheckGeneration: number
+  /** Cached store action functions, used to recognize explicit action refs. */
+  storeActions: WeakSet<Function>
+  /** Instances bound by a `selectState` lifecycle, with their source maps. */
+  selectionSources: WeakMap<object, object>
+  /** Whether this app has ever called `selectState()`. */
+  selectionUsed: boolean
   bindings: WeakMap<object, BindingRecord>
   taskQueue: Array<() => void>
   taskScheduled: boolean
@@ -95,7 +113,16 @@ function createShared(): SharedState {
     proxyNode: new WeakMap(),
     rawNode: new WeakMap(),
     markedRaw: new WeakSet(),
-    storeMeta: new WeakMap(),
+    readonlyViews: new WeakMap(),
+    readonlySources: new WeakMap(),
+    storeStates: new WeakMap(),
+    selections: new WeakMap(),
+    pendingSelections: new Set(),
+    selectionCheckScheduled: false,
+    selectionCheckGeneration: 0,
+    storeActions: new WeakSet(),
+    selectionSources: new WeakMap(),
+    selectionUsed: false,
     bindings: new WeakMap(),
     taskQueue: [],
     taskScheduled: false,

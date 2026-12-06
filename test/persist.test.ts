@@ -331,7 +331,10 @@ describe('persistStore', () => {
       const user = signal<{ name: string } | null>(null)
       const list = signal<Array<{ title: string }>>([])
       const profile = signal<{ name?: string } | undefined>(undefined)
-      return { user, list, profile }
+      function setUser(value: { name: string } | null) {
+        user.value = value
+      }
+      return { user, list, profile, setUser }
     })
 
     const handle = await persistStore(store, {
@@ -348,7 +351,7 @@ describe('persistStore', () => {
     expect(handle.restored).toBe(false)
     expect(onError).toHaveBeenCalledTimes(1)
 
-    store.user = { name: 'Ada' }
+    store.setUser({ name: 'Ada' })
     await handle.flush()
     expect(storage.data.get('store')).toBe(original)
     await handle.stop()
@@ -381,7 +384,7 @@ describe('persistStore', () => {
 
   it('does not overwrite storage when a saved path root is gone', async () => {
     const storage = createStorage()
-    const original = envelope({ 'legacy.name': 'Ada' })
+    const original = envelope({ 'removed.name': 'Ada' })
     storage.data.set('store', original)
     const onError = vi.fn()
     const store = createStore()
@@ -389,7 +392,7 @@ describe('persistStore', () => {
     const handle = await persistStore(store, {
       key: 'store',
       storage,
-      paths: ['legacy.name'],
+      paths: ['removed.name'],
       debounce: 0,
       onError,
     })
@@ -613,7 +616,10 @@ describe('persistStore', () => {
     const store = defineStore(() => {
       const count = signal(0)
       const extra = signal<unknown>(undefined)
-      return { count, extra }
+      function setExtra(value: unknown) {
+        extra.value = value
+      }
+      return { count, extra, setExtra }
     })
     const onError = vi.fn()
     const handle = await persistStore(store, {
@@ -623,11 +629,11 @@ describe('persistStore', () => {
       onError,
     })
 
-    store.$state.extra = () => {}
+    store.setExtra(() => {})
     expect(onError).toHaveBeenCalledTimes(1)
     expect(storage.data.has('store')).toBe(false)
 
-    store.$state.extra = 'ok'
+    store.setExtra('ok')
     await handle.flush()
     expect(JSON.parse(storage.data.get('store')!).d).toEqual({
       count: 0,
@@ -920,6 +926,22 @@ describe('persistStore', () => {
     })
 
     expect(onError).toHaveBeenCalledTimes(1)
+    expect(handle.restored).toBe(false)
+    await handle.stop()
+  })
+
+  it('reports stored values without a westate envelope', async () => {
+    const storage = createStorage()
+    storage.data.set('store', JSON.stringify({ count: 9 }))
+    const onError = vi.fn()
+    const handle = await persistStore(createStore(), {
+      key: 'store',
+      storage,
+      onError,
+    })
+
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
     expect(handle.restored).toBe(false)
     await handle.stop()
   })

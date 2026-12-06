@@ -2,7 +2,13 @@
  * Public API: setup stores, state primitives, automatic page/component
  * integration, manual binding and persistence.
  */
-export { defineStore, type Store, type StoreState } from './store'
+export {
+  defineStore,
+  type DeepReadonly,
+  type DeepWritable,
+  type Store,
+  type StoreState,
+} from './store'
 
 export {
   computed,
@@ -24,6 +30,8 @@ export {
 } from './binding'
 
 export { defineConfig, type DefineConfigOptions } from './config'
+
+export { selectState } from './selection'
 
 export {
   persistStore,

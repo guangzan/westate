@@ -1,9 +1,15 @@
 import { isUnsafeKey } from './binding'
 import { isPlainObject } from './equal'
-import { isDevMode, warn } from './env'
-import { setStoreMeta } from './meta'
 import { action } from './reactivity'
-import { lockReactiveKeys, reactive, trackReactiveValue } from './reactive'
+import {
+  lockReactiveKeys,
+  reactive,
+  readonlyError,
+  readonlyView,
+  trackReactiveValue,
+} from './reactive'
+import { registerStoreAction } from './selection'
+import { getShared } from './shared'
 import {
   isComputedValue,
   isSignalValue,
@@ -63,12 +69,44 @@ type InvalidSetup<T> = {
   readonly [SETUP_MEMBER_ERROR]: T
 }
 
+type BuiltinObject =
+  | Date
+  | RegExp
+  | Error
+  | Map<any, any>
+  | Set<any>
+  | WeakMap<any, any>
+  | WeakSet<any>
+  | Promise<any>
+
+/** Recursively marks every property readonly; arrays become `readonly`. */
+export type DeepReadonly<T> = T extends (...args: any[]) => any
+  ? T
+  : T extends BuiltinObject
+    ? T
+    : T extends readonly (infer U)[]
+      ? readonly DeepReadonly<U>[]
+      : T extends object
+        ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+        : T
+
+/** Recursively removes `readonly`; used by persistence `apply`. */
+export type DeepWritable<T> = T extends (...args: any[]) => any
+  ? T
+  : T extends BuiltinObject
+    ? T
+    : T extends readonly (infer U)[]
+      ? DeepWritable<U>[]
+      : T extends object
+        ? { -readonly [K in keyof T]: DeepWritable<T[K]> }
+        : T
+
 export type StoreState<T> = {
-  -readonly [K in StateKeys<T>]: UnwrapStoreValue<T[K]>
+  readonly [K in StateKeys<T>]: DeepReadonly<UnwrapStoreValue<T[K]>>
 }
 
 export type StoreGetters<T> = {
-  readonly [K in GetterKeys<T>]: UnwrapStoreValue<T[K]>
+  readonly [K in GetterKeys<T>]: DeepReadonly<UnwrapStoreValue<T[K]>>
 }
 
 export type StoreActions<T> = {
@@ -118,7 +156,7 @@ export function defineStore<T extends object>(
 ): Store<T> {
   if (typeof setup !== 'function') {
     throw new TypeError(
-      '[westate] defineStore(setup) requires a setup function; the options-object form is not supported.',
+      '[westate] defineStore(setup) requires a setup function.',
     )
   }
 
@@ -182,7 +220,7 @@ export function defineStore<T extends object>(
   let store!: Store<T>
 
   const specials: Record<string, unknown> = {
-    $state: state,
+    $state: readonlyView(state),
   }
 
   store = new Proxy(Object.create(null) as Store<T>, {
@@ -194,7 +232,7 @@ export function defineStore<T extends object>(
       if (getter !== undefined) {
         const value = getter.value
         trackReactiveValue(value)
-        return value
+        return readonlyView(value)
       }
 
       const actionDefinition = actions.get(key)
@@ -205,6 +243,7 @@ export function defineStore<T extends object>(
             actionDefinition.apply(undefined, args),
           )
           actionCache.set(key, storeAction)
+          registerStoreAction(storeAction)
         }
         return storeAction
       }
@@ -213,52 +252,30 @@ export function defineStore<T extends object>(
       if (stateSignal !== undefined) {
         const value = stateSignal.value
         trackReactiveValue(value)
-        return value
+        return readonlyView(value)
       }
 
       return undefined
     },
 
-    set(_target, key, value) {
-      if (typeof key === 'symbol') {
-        if (isDevMode()) warn('Cannot assign to a symbol on a store.')
-        return true
-      }
-      if (key === '__proto__') {
-        if (isDevMode()) warn('Cannot assign to store.__proto__.')
-        return true
-      }
-      if (SPECIAL_KEYS.has(key)) {
-        if (isDevMode()) warn(`Cannot assign to store.${key}.`)
-        return true
-      }
-      if (getters.has(key) || actions.has(key)) {
-        if (isDevMode()) {
-          warn(`Cannot assign to read-only store member "${key}".`)
-        }
-        return true
-      }
-      const stateSignal = stateSignals.get(key)
-      if (stateSignal === undefined) {
-        if (isDevMode()) {
-          warn(
-            `Cannot add unknown state key "${key}"; state keys are fixed at definition.`,
-          )
-        }
-        return true
-      }
-      stateSignal.value = value
-      return true
+    set(_target, key) {
+      throw readonlyError(key)
     },
 
     deleteProperty(_target, key) {
-      if (isDevMode()) warn(`Cannot delete store.${String(key)}.`)
-      return true
+      throw readonlyError(key)
     },
 
     defineProperty(_target, key) {
-      if (isDevMode()) warn(`Cannot define store.${String(key)}.`)
-      return true
+      throw readonlyError(key)
+    },
+
+    setPrototypeOf() {
+      throw readonlyError()
+    },
+
+    preventExtensions() {
+      throw readonlyError()
     },
 
     has(target, key) {
@@ -291,8 +308,7 @@ export function defineStore<T extends object>(
           },
         }
       }
-      const writable = stateSignals.has(key)
-      if (!writable && !getters.has(key) && !actions.has(key)) {
+      if (!stateSignals.has(key) && !getters.has(key) && !actions.has(key)) {
         return undefined
       }
       return {
@@ -301,19 +317,11 @@ export function defineStore<T extends object>(
         get() {
           return (store as Record<PropertyKey, unknown>)[key]
         },
-        set: writable
-          ? (value: unknown) => {
-              ;(store as Record<PropertyKey, unknown>)[key] = value
-            }
-          : undefined,
       }
     },
   })
 
-  setStoreMeta(store, {
-    getterKeys: [...getters.keys()],
-    actionKeys: [...actions.keys()],
-  })
+  getShared().storeStates.set(store, state)
 
   return store
 }
