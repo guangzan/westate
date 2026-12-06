@@ -258,6 +258,11 @@ body {
   font-size: 15px;
 }
 
+/* Last prose child loses its bottom margin, so the prev/next row needs its own gap. */
+.docs-content + div {
+  margin-top: 32px;
+}
+
 /* Table of contents */
 #nd-toc {
   padding-top: 64px;
