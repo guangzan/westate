@@ -1,26 +1,45 @@
-# xinhao
+<p align="center">
+  <img src="https://raw.githubusercontent.com/guangzan/xinhao/main/docs/public/favicon.svg" width="72" height="72" alt="xinhao logo" />
+</p>
 
-基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。按属性订阅，最小 `setData`，显式声明字段。
+<h1 align="center">XinHao</h1>
 
-**完整文档：https://guangzan.github.io/xinhao/**
+<p align="center">
+  面向微信小程序的细粒度状态管理。<br />
+  按属性订阅，最小 <code>setData</code>，显式声明字段。
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/xinhao"><img alt="npm" src="https://img.shields.io/npm/v/xinhao?style=flat-square" /></a>
+  <a href="https://github.com/guangzan/xinhao/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/guangzan/xinhao/ci.yml?branch=main&style=flat-square" /></a>
+  <a href="https://www.npmjs.com/package/xinhao"><img alt="license" src="https://img.shields.io/npm/l/xinhao?style=flat-square" /></a>
+  <a href="https://guangzan.github.io/xinhao/"><img alt="docs" src="https://img.shields.io/badge/docs-guangzan.github.io%2Fxinhao-07c160?style=flat-square" /></a>
+</p>
+
+<p align="center">
+  <a href="https://guangzan.github.io/xinhao/quickstart">文档</a> ·
+  <a href="https://github.com/guangzan/xinhao/tree/main/example">示例工程</a>
+</p>
+
+XinHao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。
 
 ## 特性
 
-- **细粒度响应式**：对象为每个属性建立信号，数组按版本跟踪。修改 `user.name` 不会触发只读取 `count` 的字段。
-- **最小 `setData`**：同一 tick 的写入合并为一次调用。对象按子路径发送，小范围数组变化按索引发送。
-- **显式字段订阅**：`data` 中的 `selectState()` 就是订阅清单。未声明的 store 字段不产生绑定开销。
-- **官方类型推导**：`selectState()` 返回 `T`，`this.data` 与 action 签名由 `miniprogram-api-typings` 自动推导。
-- **自包含产物**：无框架依赖，ESM 与 CJS 都内联 alien-signals，可 tree-shake。
+- **细粒度响应**：对象为每个属性建立信号，数组按版本跟踪。
+- **最小 `setData`**：同一 tick 的写入合并为一次调用；对象按子路径发送，小范围数组变化按索引发送，长度变化或大部分元素变化时才整体替换。
+- **显式订阅**：`data` 里的每个 `selectState()` 就是一条订阅。未声明的 store 字段不产生绑定开销。
+- **状态只读**：store、`$state` 和 getter 都是深层只读视图，修改一律通过 action。
+- **类型推导**：`selectState()` 返回 `T`，`this.data` 与 action 签名自动推导。
+- **异步持久化**：支持整棵 state、路径选择或自定义选择器，带防抖、版本迁移和失败保护。
 
 ## 安装
 
 ```bash
 npm install xinhao
-# 或
-pnpm add xinhao
 ```
 
-安装后在小程序开发者工具中执行「工具 → 构建 npm」。运行环境需要原生 `Proxy`，编译目标为 ES2018。
+> [!WARNING]
+> 运行环境需要原生 `Proxy`，最低基础库版本为 **2.30.0**。
 
 ## 快速开始
 
@@ -33,7 +52,7 @@ import { defineConfig } from 'xinhao'
 defineConfig()
 ```
 
-在任何页面或组件注册之前调用。
+`defineConfig()` 必须在任何页面或组件注册之前调用。开发期需要告警时传入 `{ devMode: true }`。
 
 ### 2. 定义 store
 
@@ -43,17 +62,21 @@ import { computed, defineStore, signal } from 'xinhao'
 
 export const counter = defineStore(() => {
   const count = signal(0)
-  const double = computed(() => count.value * 2)
+  const history = signal<number[]>([])
 
-  function increment() {
-    count.value += 1
+  const double = computed(() => count.value * 2)
+  const canUndo = computed(() => history.value.length > 0)
+
+  function increment(step = 1) {
+    count.value += step
+    history.value.push(count.value)
   }
 
-  return { count, double, increment }
+  return { count, history, double, canUndo, increment }
 })
 ```
 
-`signal()` 成为 state，`computed()` 成为只读 getter，普通函数成为自动批处理的 action。store 对外的 state 是深层只读视图，修改一律通过 action。
+回调同步执行一次。返回对象中，`signal()` 成为 state，`computed()` 成为只读 getter，普通函数成为自动批处理的 action。store 对外暴露的是深层只读视图。
 
 ### 3. 绑定页面
 
@@ -64,6 +87,7 @@ import { counter } from '../../stores/counter'
 
 Page({
   data: {
+    title: 'Counter',
     count: selectState(() => counter.count),
     double: selectState(() => counter.double),
   },
@@ -72,40 +96,52 @@ Page({
 ```
 
 ```xml
-<view>{{count}} / {{double}}</view>
-<button bindtap="increment">+1</button>
+<view>{{title}}：{{count}} / {{double}}</view>
+<button bindtap="onIncrement">+1</button>
 ```
 
-`selectState()` 只能放在 `data` 顶层，字段集合在注册时冻结。组件把 action 放在 `methods`，页面放在 options 顶层。WXML 事件会把 `event` 作为第一个参数，需要具体参数时用页面方法包一层。
+页面注册时，每个 `selectState()` 被替换为当前值的快照；`onLoad` 之后建立绑定，`onUnload` 时释放。
 
-## 文档
+### 4. 绑定组件
 
-| 内容 | 链接 |
-| --- | --- |
-| 安装与接入规则 | https://guangzan.github.io/xinhao/installation |
-| 快速开始 | https://guangzan.github.io/xinhao/quickstart |
-| 核心概念 | https://guangzan.github.io/xinhao/concepts/store |
-| API 参考 | https://guangzan.github.io/xinhao/api |
-| 指南 | https://guangzan.github.io/xinhao/guides/lists |
-| 设计与限制 | https://guangzan.github.io/xinhao/design/architecture |
+```ts
+// components/counter/index.ts
+import { selectState } from 'xinhao'
+import { counter } from '../../stores/counter'
 
-## 开发
-
-```bash
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm test:coverage
-pnpm build
-pnpm size
+Component({
+  data: {
+    count: selectState(() => counter.count),
+  },
+  methods: {
+    increment: counter.increment,
+  },
+})
 ```
 
-示例工程位于 `example/`。先运行 `pnpm example:prepare`，再用微信开发者工具打开 `example/` 目录。
+组件把 action 放入 `methods`。
+
+## 持久化
+
+```ts
+import { persistStore } from 'xinhao'
+import { cart } from './stores/cart'
+
+const handle = await persistStore(cart, {
+  key: 'shop/cart',
+  paths: ['items', 'coupon'],
+  debounce: 200,
+  version: 2,
+})
+
+// 切后台时主动写入
+wx.onAppHide(() => {
+  void handle.flush()
+})
+```
+
+默认存储优先使用 `wx.getStorage` / `wx.setStorage` 异步 API。
 
 ## 致谢
 
-响应式核心来自 [stackblitz/alien-signals](https://github.com/stackblitz/alien-signals)。
-
-## License
-
-[MIT](LICENSE)
+响应式核心来自 [stackblitz/alien-signals](https://github.com/stackblitz/alien-signals)。状态原语采用 [Preact Signals](https://preactjs.com/guide/v10/signals/#api) 的 `.value` 形状。

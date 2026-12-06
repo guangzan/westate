@@ -41,7 +41,7 @@ store state 应当保持 JSON-like 数据。`Object.freeze()` 拦不住 `Date`�
 
 ## 运行环境
 
-- 微信基础库需要支持 `Proxy`。
-- 产物为 ESM + CJS，入口是 `dist/index.mjs` 和 `dist/index.cjs`，目标 ES2018。
+- 微信基础库最低为 2.30.0，且需要支持 `Proxy`。
+- 产物为 ESM + CJS，入口是 `dist/index.mjs` 和 `dist/index.cjs`，目标 ES2018。最低基础库版本为 2.30.0。
 - 两种格式都内联 alien-signals，产物自包含。
 - 提供完整 `.d.ts`。TypeScript 项目使用 `miniprogram-api-typings` 获得 `Page` / `Component` 的类型推导。
