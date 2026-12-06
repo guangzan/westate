@@ -29,7 +29,10 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
+    "dist/*.js",
+    "dist/*.mjs",
+    "dist/*.cjs",
+    "dist/*.d.ts",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -38,7 +41,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "build": "node scripts/clean.mjs && tsup",
+    "build": "node scripts/clean.mjs && tsup && node scripts/copy-miniprogram-entry.mjs",
     "dev": "node scripts/clean.mjs && tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

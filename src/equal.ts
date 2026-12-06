@@ -1,7 +1,16 @@
+/** Cross-realm tag check: `instanceof Date` fails for dates from another realm. */
+export function isDate(value: unknown): value is Date {
+  return Object.prototype.toString.call(value) === '[object Date]'
+}
+
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object') return false
+  // A plain object from another realm (a mini-program page context, node:vm,
+  // an iframe) has a different Object.prototype, so identity checks reject it.
+  // Check the chain's shape instead: a plain object's prototype has no
+  // prototype of its own, while a class or built-in prototype still does.
   const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
+  return prototype === null || Object.getPrototypeOf(prototype) === null
 }
 
 /**
@@ -10,7 +19,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
  */
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
-  if (a instanceof Date && b instanceof Date) {
+  if (isDate(a) && isDate(b)) {
     return a.getTime() === b.getTime()
   }
   if (Array.isArray(a) && Array.isArray(b)) {

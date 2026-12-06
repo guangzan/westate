@@ -1,4 +1,4 @@
-import { deepEqual, isPlainObject } from './equal'
+import { deepEqual, isDate, isPlainObject } from './equal'
 import { reportError, warn } from './env'
 import { getByPath, parsePath, setByPath } from './path'
 import { batch, effect, type EffectStop } from './reactivity'
@@ -115,7 +115,7 @@ function encodePersistValue(value: unknown, path = 'root'): unknown {
     }
     return value
   }
-  if (value instanceof Date) {
+  if (isDate(value)) {
     // `toISOString()` throws a RangeError for invalid dates; encode them with a
     // null payload so one bad date cannot disable persistence entirely.
     return {

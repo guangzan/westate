@@ -1,4 +1,4 @@
-import { deepEqual, isPlainObject } from './equal'
+import { deepEqual, isDate, isPlainObject } from './equal'
 import { reportError } from './env'
 import { effect, type EffectStop } from './reactivity'
 import { snapshot } from './reactive'
@@ -76,8 +76,8 @@ function diffInto(
 ): void {
   if (Object.is(previous, next)) return
   if (
-    previous instanceof Date &&
-    next instanceof Date &&
+    isDate(previous) &&
+    isDate(next) &&
     !Number.isNaN(previous.getTime()) &&
     Object.is(previous.getTime(), next.getTime())
   ) {

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### 修复
+
+- 接受跨 realm 的普通对象与 `Date`。小程序隔离上下文、`node:vm`、iframe 里的对象有另一个 `Object.prototype`，`isPlainObject` 改为检查原型链形状；`deepEqual`、`snapshot`、`bindData`、`persistStore` 改用标签判断 `Date`，不再依赖 `instanceof`。
+- 微信「构建 npm」可以解析包入口。构建 npm 只读 `main`、给它补 `.js` 后缀，并且不读 `exports`；`main` 指向 `./dist/index.cjs` 时会被解析成 `dist/index.cjs.js` 并丢弃整个包。现在额外输出同内容的 `dist/index.cjs.js`，`main` 与 `exports` 保持 Node 语义不变。
+
+### 工程
+
+- 发布包不再携带 source map。`files` 只保留 `dist/*.js`、`dist/*.mjs`、`dist/*.cjs` 与 `dist/*.d.ts`，`npm pack` 从 168 KB 降到 74 KB；构建仍生成 map，仓库内调试不受影响。小程序的 `miniprogram_npm` 会被原样上传，未被 minify 的 CJS 本身可读，map 只会增加包体积。
+
 ## 0.1.0
 
 首个公开版本。

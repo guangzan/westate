@@ -1,4 +1,4 @@
-import { isPlainObject } from './equal'
+import { isDate, isPlainObject } from './equal'
 import { isDevMode, warn } from './env'
 import { batch, computed, signal, type RawSignal } from './reactivity'
 import { getShared, type ReactiveNode } from './shared'
@@ -708,7 +708,7 @@ function cloneSnapshot(
     return output
   }
 
-  if (raw instanceof Date) return new Date(raw.getTime())
+  if (isDate(raw)) return new Date(raw.getTime())
 
   const tag = Object.prototype.toString.call(raw).slice(8, -1)
   throw new TypeError(
