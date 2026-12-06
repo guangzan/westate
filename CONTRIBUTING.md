@@ -17,16 +17,10 @@ pnpm size
 
 ## 发布
 
-发版由 tag 触发 `.github/workflows/release.yml`，不需要手动执行发布命令。
+发版由 tag 触发 `.github/workflows/release.yml`，通过 npm Trusted Publisher 的 OIDC 认证，不需要 `NPM_TOKEN`。
 
-1. 在仓库配置 `NPM_TOKEN` secret，使用 npm 的 Automation token：
-
-   ```bash
-   gh secret set NPM_TOKEN --repo guangzan/xinhao
-   ```
-
-2. 更新 `package.json` 的 `version` 和 `CHANGELOG.md` 后提交。
-3. 打 tag 并 push。tag 必须与 `package.json` 的版本一致（`v` 加版本号）：
+1. 更新 `package.json` 的 `version` 和 `CHANGELOG.md` 后提交。
+2. 打 tag 并 push。tag 必须与 `package.json` 的版本一致（`v` 加版本号）：
 
    ```bash
    git tag v0.1.2
@@ -34,3 +28,5 @@ pnpm size
    ```
 
 预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）会按第一个预发布标识发布到对应的 dist-tag（如 `alpha`、`beta`、`rc`），正式版本发布到 `latest`。
+
+npm 包设置里的 Trusted Publisher 绑定 `guangzan/xinhao` 和 `release.yml`，改 workflow 文件名会让发布失效。

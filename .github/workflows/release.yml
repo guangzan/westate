@@ -44,15 +44,10 @@ jobs:
       - id: meta
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           VERSION="$(node -p "require('./package.json').version")"
           if [ "v$VERSION" != "$RELEASE_TAG" ]; then
             echo "::error::Tag $RELEASE_TAG does not match package.json version v$VERSION"
-            exit 1
-          fi
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN is not configured. Run: gh secret set NPM_TOKEN --repo $GITHUB_REPOSITORY"
             exit 1
           fi
           if [[ "$VERSION" == *-* ]]; then
@@ -65,9 +60,7 @@ jobs:
             echo "PRERELEASE=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - run: pnpm publish --access public --tag "${{ steps.meta.outputs.dist_tag }}" --provenance --no-git-checks
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: npm publish --access public --tag "${{ steps.meta.outputs.dist_tag }}" --provenance
 
       - env:
           GH_TOKEN: ${{ github.token }}
