@@ -1,16 +1,15 @@
 {
   "title": "文档",
   "pages": [
-    "---[Rocket]开始---",
+    "---开始---",
     "index",
     "installation",
     "quickstart",
-    "integration",
-    "---[Boxes]核心概念---",
+    "---核心概念---",
     "concepts/reactivity",
     "concepts/store",
     "concepts/binding",
-    "---[Code]API 参考---",
+    "---API 参考---",
     "api/index",
     "api/define-config",
     "api/define-store",
@@ -21,7 +20,8 @@
     "api/bind-data",
     "api/persist-store",
     "api/types",
-    "---[BookOpen]指南---",
+    "---指引---",
+    "integration",
     "guides/async-actions",
     "guides/lists",
     "guides/dynamic-rows",
@@ -29,10 +29,10 @@
     "guides/persistence",
     "guides/testing",
     "guides/typescript",
-    "---[Layers]深入---",
+    "---深入---",
     "design/architecture",
     "design/limits",
-    "---[Ellipsis]更多---",
-    "changelog"
+    "---更多---",
+    "external:[更新日志](https://github.com/guangzan/xinhao/releases)"
   ]
 }

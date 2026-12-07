@@ -3,17 +3,7 @@ title: 总览
 description: 面向微信小程序的细粒度状态管理。按属性订阅，最小 setData，显式声明字段。
 ---
 
-import { BookOpen, Boxes, Download, Layers, Rocket, Workflow, Zap } from 'lucide-react'
-import { Accordion, Accordions } from 'fumadocs-ui/components/accordion'
-
-xinhao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。状态按属性建立依赖，页面或组件用 `selectState()` 显式声明需要订阅的字段，只有这些字段会建立 effect，值变化时才生成快照和 `setData`。对象按路径 diff，数组按索引或整体替换，同一 tick 的多次写入只发送一次。
-
-<Cards>
-  <Card icon={<Rocket />} title="快速开始" href="/quickstart" description="从 defineConfig 到 store、页面与组件，完成第一次接入。" />
-  <Card icon={<Zap />} title="响应式模型" href="/concepts/reactivity" description="按属性建立依赖，理解对象、数组与 effect 的追踪方式。" />
-  <Card icon={<BookOpen />} title="API 参考" href="/api" description="运行时 API、选项与类型签名。" />
-  <Card icon={<Download />} title="安装" href="/installation" description="安装 xinhao，开启构建 npm，并确认运行环境。" />
-</Cards>
+XinHao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) 的微信小程序状态管理库。状态按属性建立依赖，页面或组件用 `selectState()` 显式声明需要订阅的字段，只有这些字段会建立 effect，值变化时才生成快照和 `setData`。对象按路径 diff，数组按索引或整体替换，同一 tick 的多次写入只发送一次。
 
 ## 特性
 
@@ -24,28 +14,3 @@ xinhao 是基于 [alien-signals](https://github.com/stackblitz/alien-signals) �
 - **action 批处理**：一个 action 内的多次写入只通知一次。
 - **异步持久化**：支持整棵 state、路径选择或自定义选择器，带防抖、版本迁移和失败保护。
 - **自包含产物**：无框架依赖，ESM 与 CJS 都内联 alien-signals，可 tree-shake。
-
-## 按主题浏览
-
-<Cards>
-  <Card icon={<Layers />} title="接入规则" href="/integration" description="selectState、action、字段名与生命周期的约束清单。" />
-  <Card icon={<Boxes />} title="Store 与只读状态" href="/concepts/store" description="defineStore 的 state、getter、action 与 $state 只读视图。" />
-  <Card icon={<Workflow />} title="绑定与 setData" href="/concepts/binding" description="从 effect 到 snapshot、diff 与最小 setData 的完整链路。" />
-</Cards>
-
-## 常见问题
-
-<Accordions>
-  <Accordion title="页面没有更新，先检查什么？">
-    确认字段用 `selectState()` 声明在 `data` 顶层。直接写 `this.data.count` 只会修改页面数据，下一次更新会覆盖它。解构 store 得到的是普通值快照，不会响应式更新。
-  </Accordion>
-  <Accordion title="可以直接修改 store 的状态吗？">
-    不能。store 的 state 是深层只读视图。写 store 字段、写 `$state`、写嵌套属性，或调用数组的 `push`、`splice`、`sort`，都会抛 `TypeError`。修改一律通过 action。
-  </Accordion>
-  <Accordion title="store 能保存 Map、Set 或类实例吗？">
-    `Map`、`Set` 和类实例不参与响应式，也不能通过 `snapshot()`、`setData` 或持久化传输。state 应当保持 JSON-like 数据。`Date` 可以保存，但按引用返回，原地修改不会被追踪。
-  </Accordion>
-  <Accordion title="必须使用 TypeScript 吗？">
-    运行时是普通 JavaScript，不要求 TypeScript。需要 `this.data` 与 action 的自动推导时，安装 `miniprogram-api-typings`，使用官方的 `Page.Options` 和 `Component.Options` 类型。
-  </Accordion>
-</Accordions>

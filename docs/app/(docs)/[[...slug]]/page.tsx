@@ -5,10 +5,10 @@ import {
   DocsPage,
   DocsTitle,
   MarkdownCopyButton,
-  ViewOptionsPopover,
 } from 'fumadocs-ui/layouts/docs/page';
 import { notFound } from 'next/navigation';
 import { getMDXComponents } from '@/components/mdx';
+import { PageActionsPopover } from '@/components/page-actions';
 import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { getPageImageUrl, gitConfig } from '@/lib/shared';
@@ -16,9 +16,8 @@ import { getPageImageUrl, gitConfig } from '@/lib/shared';
 const eyebrows: Record<string, string> = {
   concepts: '核心概念',
   api: 'API 参考',
-  guides: '指南',
+  guides: '指引',
   design: '深入',
-  changelog: '更多',
 };
 
 function getEyebrow(slugs: string[]): string {
@@ -46,7 +45,7 @@ export default async function Page(props: PageProps<'/[[...slug]]'>) {
           <DocsTitle>{page.data.title}</DocsTitle>
           <div className="docs-page-actions">
             <MarkdownCopyButton markdownUrl={markdownUrl} />
-            <ViewOptionsPopover
+            <PageActionsPopover
               markdownUrl={markdownUrl}
               githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/docs/content/docs/${encodeURI(page.path)}`}
             />

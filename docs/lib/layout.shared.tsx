@@ -8,7 +8,7 @@ export function baseOptions(): BaseLayoutProps {
       url: '/',
     },
     githubUrl: 'https://github.com/guangzan/xinhao',
-    themeSwitch: { enabled: true },
+    themeSwitch: { enabled: true, mode: 'light-dark-system' },
     searchToggle: { enabled: true },
   };
 }

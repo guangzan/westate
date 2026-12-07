@@ -1,6 +1,6 @@
 import { createGetUrl } from 'fumadocs-core/source';
 
-export const appName = 'xinhao';
+export const appName = 'XinHao';
 export const docsRoute = '/';
 export const docsImageRoute = '/og/docs';
 
