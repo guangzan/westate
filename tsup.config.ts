@@ -9,7 +9,8 @@ const shared = {
   clean: false,
   splitting: false,
   treeshake: true,
-  minify: true,
+  // terser gets ~5% more gzip than esbuild on this bundle.
+  minify: 'terser',
   target: 'es2018',
   platform: 'neutral',
   noExternal: ['alien-signals'],

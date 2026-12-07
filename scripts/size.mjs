@@ -9,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // CJS entry is the size users actually ship. Keep a realistic ceiling on both
 // so a regression (such as dropping `minify`) fails CI.
 const files = [
-  { name: 'dist/index.mjs', limit: 13 * 1024 },
-  { name: 'dist/index.cjs', limit: 13 * 1024 },
+  { name: 'dist/index.mjs', limit: 12 * 1024 },
+  { name: 'dist/index.cjs', limit: 12 * 1024 },
 ]
 
 let failed = false

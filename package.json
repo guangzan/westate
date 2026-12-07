@@ -61,6 +61,7 @@
     "alien-signals": "^3.2.1",
     "bumpp": "^12.3.0",
     "miniprogram-api-typings": "^5.3.1",
+    "terser": "^5.51.4",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",
     "vitest": "^3.0.0"

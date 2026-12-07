@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1-alpha.4
+
+### 工程
+
+- 产物改用 terser 压缩。两个入口 gzip 从 12.2 KiB 降到 11.7 KiB，brotli 从 11.1 KiB 降到 10.6 KiB；目标仍为 ES2018，公开 API 与 CJS 入口自包含不变。体积门禁收紧到每个入口 12 KiB gzip。
+
 ## 0.1.1-alpha.3
 
 ### 工程
