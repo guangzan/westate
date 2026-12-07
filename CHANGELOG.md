@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### 工程
+
+- 产物 minify。ESM 与 CJS 两个入口都压缩，gzip 从 16.9 KiB 降到 12.2 KiB，brotli 从 14.9 KiB 降到 11.1 KiB；`npm pack` 从 62.7 kB 降到 48.1 kB。小程序「构建 npm」会把 `dist/index.cjs` 原样放进 `miniprogram_npm` 上传，这一项直接减少主包体积。体积门禁收紧到两个入口各 13 KiB gzip，防止回退。
+
 ## 0.1.1-alpha.1
 
 ### 变更
