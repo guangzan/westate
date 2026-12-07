@@ -1,6 +1,6 @@
 {
   "name": "xinhao",
-  "version": "0.1.1-alpha.2",
+  "version": "0.1.1-alpha.3",
   "description": "Production-grade fine-grained state management for WeChat Mini Programs, powered by alien-signals.",
   "license": "MIT",
   "keywords": [
