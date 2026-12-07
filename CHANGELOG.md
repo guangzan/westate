@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1-alpha.3
+
+### 工程
+
+- 发版改为 antfu 风格自动流程：`pnpm release` 用 `bumpp` 提升版本、提交、打 tag、推送；tag 触发 workflow 后用 `changelogithub` 生成 GitHub Release notes。
+- 预发布版本在 `latest` 仍为预发布时自动更新 `latest`，不再需要手动 `npm dist-tag add`。npm Trusted Publisher 已启用 `Allow npm dist-tag`。
+- workflow 跳过已发布版本，重跑安全。
+
 ## 0.1.1-alpha.2
 
 ### 工程
