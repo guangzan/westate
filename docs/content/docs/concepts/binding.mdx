@@ -50,6 +50,8 @@ description: 从 effect 到 snapshot、diff 与最小 setData 的完整链路。
 - 两种写法同时存在时，`lifetimes` 优先，顶层钩子保留在原地。
 - 同一个实例重复 `attached` 不会重复绑定。
 
+`Behavior` 的 `data` 里声明的字段会合并进使用它的页面或组件，在页面 `onLoad` 或组件 `attached` 时与页面/组件自身的字段一起绑定，只创建一个 binding。
+
 没有 `selectState()` 标记的 options 对象原样透传，不增加生命周期包装。
 
 ## 动态字段

@@ -53,6 +53,32 @@ afterEach(() => {
   setDevMode(false)
 })
 
+describe('selectState page errors', () => {
+  it('reports an initial snapshot failure and keeps the field undefined', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    defineConfig()
+    g.Page({
+      data: {
+        bad: selectState(() => {
+          throw new Error('boom')
+        }),
+      },
+    })
+
+    expect(capturedPage.data.bad).toBeUndefined()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
+  })
+
+  it('rejects markers nested inside arrays', () => {
+    const store = createStore()
+    defineConfig()
+    expect(() =>
+      g.Page({ data: { list: [selectState(() => store.count)] } }),
+    ).toThrow(/top level of `data`/)
+  })
+})
+
 describe('selectState pages', () => {
   it('turns selections into initial data and binds after onLoad', () => {
     const store = createStore()
@@ -139,6 +165,22 @@ describe('selectState pages', () => {
     const raw = { data: { local: 1 }, onLoad() {} }
     g.Page(raw)
     expect(capturedPage).toBe(raw)
+  })
+
+  it('calls a user onUnload after disposing', () => {
+    const store = createStore()
+    defineConfig()
+    const onUnload = vi.fn()
+    g.Page({
+      data: { count: selectState(() => store.count) },
+      onUnload,
+    })
+
+    const page = instantiate(capturedPage)
+    capturedPage.onLoad.call(page)
+    capturedPage.onUnload.call(page)
+    expect(onUnload).toHaveBeenCalledTimes(1)
+    expect(getBinding(page)).toBeUndefined()
   })
 
   it('binds even when the user onLoad throws', () => {
@@ -288,5 +330,35 @@ describe('selectState installation check', () => {
 
   it('rejects a non-function reader', () => {
     expect(() => selectState(1 as never)).toThrow(/reader function/)
+  })
+
+  it('drops a scheduled check when selection state resets', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    selectState(() => 1)
+    resetSelectionState()
+    flushTaskQueue()
+    expect(errorSpy).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+  })
+})
+
+describe('nested selection walk', () => {
+  it('ignores circular, primitive and non-plain data values', () => {
+    const store = createStore()
+    defineConfig()
+    const loop: Record<string, unknown> = {}
+    loop.self = loop
+    // Keep a marker pending so the registration walk still runs.
+    selectState(() => 1)
+    expect(() =>
+      g.Page({
+        data: {
+          count: selectState(() => store.count),
+          title: 'Counter',
+          loop,
+          when: new Date(),
+        },
+      }),
+    ).not.toThrow()
   })
 })

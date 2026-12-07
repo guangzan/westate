@@ -151,7 +151,54 @@ export function resetSelectionState(): void {
   shared.selectionCheckGeneration++
   shared.storeActions = new WeakSet()
   shared.selectionSources = new WeakMap()
+  shared.behaviorSources = new WeakMap()
   shared.selectionUsed = false
+}
+
+/**
+ * @internal Merges selected data fields, rejecting duplicate keys. Two sources
+ * writing the same data field would race on every flush; failing at
+ * registration keeps the page's data ownership unambiguous.
+ */
+export function mergeSelectionSources(
+  target: Record<string, SelectionReader> | undefined,
+  sources: Record<string, SelectionReader>,
+  label: string,
+): Record<string, SelectionReader> | undefined {
+  const keys = Object.keys(sources)
+  if (keys.length === 0) return target
+  const merged =
+    target ?? (Object.create(null) as Record<string, SelectionReader>)
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(merged, key)) {
+      throw new Error(
+        `[xinhao] Data key "${key}" is selected more than once across ${label}; keep each selected field on one source.`,
+      )
+    }
+    merged[key] = sources[key]!
+  }
+  return merged
+}
+
+/**
+ * @internal Reads the `selectState()` sources a list of behaviors contributes.
+ * Nested behaviors are already folded into each behavior's sources when the
+ * behavior is defined, so only the direct list is read here.
+ */
+export function collectBehaviorSources(
+  behaviors: unknown,
+): Record<string, SelectionReader> | undefined {
+  if (!Array.isArray(behaviors)) return undefined
+  const registry = getShared().behaviorSources
+  let merged: Record<string, SelectionReader> | undefined
+  for (const behavior of behaviors) {
+    if (behavior === null || typeof behavior !== 'object') continue
+    const sources = registry.get(behavior)
+    if (sources !== undefined) {
+      merged = mergeSelectionSources(merged, sources, 'behaviors')
+    }
+  }
+  return merged
 }
 
 function getSelectionRead(value: unknown): SelectionReader | undefined {
@@ -270,7 +317,7 @@ export function assertActionKey(
   key: string,
   value: unknown,
   dataKeys: ReadonlySet<string>,
-  target: 'page' | 'component',
+  target: 'page' | 'component' | 'behavior',
   placement: 'top-level' | 'methods' = 'top-level',
 ): void {
   if (!isStoreAction(value)) return
@@ -285,9 +332,9 @@ export function assertActionKey(
       `[xinhao] Cannot expose store action "${key}": the name is reserved by the mini-program runtime or this library.`,
     )
   }
-  if (placement === 'top-level' && target === 'component') {
+  if (placement === 'top-level' && target !== 'page') {
     throw new Error(
-      `[xinhao] Cannot declare store action "${key}" at the Component top level; put it in \`methods\`.`,
+      `[xinhao] Cannot declare store action "${key}" at the ${target} top level; put it in \`methods\`.`,
     )
   }
   if (dataKeys.has(key)) {

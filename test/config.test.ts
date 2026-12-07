@@ -246,6 +246,14 @@ describe('defineConfig', () => {
     )
   })
 
+  it('passes non-object options through unchanged', () => {
+    defineConfig()
+    g.Page(null)
+    expect(capturedPage).toBeNull()
+    g.Component([])
+    expect(capturedComponent).toEqual([])
+  })
+
   it('reports a marker that never reached a patched constructor', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     defineConfig({ patchComponent: false })

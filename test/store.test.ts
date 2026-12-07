@@ -453,4 +453,25 @@ describe('defineStore', () => {
     expect(seen).toEqual(['Hello Ada', 'Hello Grace'])
     stop()
   })
+
+  it('answers key lookups for special and symbol keys', () => {
+    const store = createCounter()
+    expect('$state' in store).toBe(true)
+    const token = Symbol('token')
+    expect(token in store).toBe(false)
+    expect(Object.getOwnPropertyDescriptor(store, token)).toBeUndefined()
+  })
+
+  it('rejects structural changes to the store object', () => {
+    const store = createCounter()
+
+    expect(() =>
+      Object.defineProperty(store, 'count', { value: 1 }),
+    ).toThrow(TypeError)
+    expect(() => Object.setPrototypeOf(store, {})).toThrow(TypeError)
+    expect(() => Object.preventExtensions(store)).toThrow(TypeError)
+
+    const descriptor = Object.getOwnPropertyDescriptor(store, '$state')
+    expect(descriptor?.get?.()).toBe(store.$state)
+  })
 })

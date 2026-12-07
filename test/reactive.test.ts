@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isReactive, markRaw, reactive, snapshot, toRaw } from '../src/reactive'
+import {
+  isReactive,
+  lockReactiveKeys,
+  markRaw,
+  reactive,
+  readonlyView,
+  snapshot,
+  toRaw,
+} from '../src/reactive'
 import { batch, computed, effect, signal, untracked } from '../src/reactivity'
 
 describe('reactive', () => {
@@ -651,5 +659,244 @@ describe('reactive', () => {
     expect(seen).toEqual([true, true])
     state.list.splice(0, 2)
     expect(seen).toEqual([true, true, false])
+  })
+})
+
+describe('reactive edge cases', () => {
+  it('returns function array entries untouched', () => {
+    const fn = () => 1
+    const list = reactive([fn])
+    expect(list[0]).toBe(fn)
+  })
+
+  it('ignores locked key writes, deletes and definitions', async () => {
+    const { setDevMode } = await import('../src/env')
+    setDevMode(true)
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = reactive({ a: 1 })
+    lockReactiveKeys(state, ['a'])
+
+    ;(state as Record<string, unknown>).b = 2
+    delete (state as Record<string, unknown>).b
+    Object.defineProperty(state, 'b', { value: 3 })
+    expect('b' in state).toBe(false)
+    expect(spy).toHaveBeenCalledTimes(3)
+
+    setDevMode(false)
+    spy.mockRestore()
+  })
+
+  it('refuses __proto__ writes and definitions', () => {
+    const state = reactive({})
+    expect(Reflect.set(state, '__proto__', { polluted: true })).toBe(false)
+    expect(Reflect.defineProperty(state, '__proto__', { value: {} })).toBe(false)
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+  })
+
+  it('writes symbol keys on arrays', () => {
+    const key = Symbol('marker')
+    const list = reactive([1])
+    ;(list as unknown as Record<symbol, unknown>)[key] = 2
+    expect((list as unknown as Record<symbol, unknown>)[key]).toBe(2)
+  })
+
+  it('deletes accessor properties and invalidates their cache', () => {
+    const state = reactive({
+      get a() {
+        return 1
+      },
+      set a(_next: number) {},
+    })
+
+    expect(state.a).toBe(1)
+    delete (state as { a?: number }).a
+    expect('a' in state).toBe(false)
+  })
+
+  it('warns for non-plain reactive input in dev mode', async () => {
+    const { setDevMode } = await import('../src/env')
+    setDevMode(true)
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const map = new Map()
+    expect(reactive(map)).toBe(map)
+    expect(spy).toHaveBeenCalled()
+    setDevMode(false)
+    spy.mockRestore()
+  })
+
+  it('detects circular arrays', () => {
+    const list: unknown[] = []
+    list.push(list)
+    expect(() => snapshot(list)).toThrow(/Circular state/)
+  })
+
+  it('detects circular objects', () => {
+    const value: Record<string, unknown> = {}
+    value.self = value
+    expect(() => snapshot(value)).toThrow(/Circular state/)
+  })
+
+  it('covers array writes, deletes and mutator results', () => {
+    const state = reactive({ list: [1, 2, 3] })
+    state.list.length = 3
+    state.list[0] = 1
+    state.list[1] = 42
+    state.list[5] = 9
+    expect(state.list.length).toBe(6)
+    expect(delete (state.list as unknown as Record<number, number>)[100]).toBe(
+      true,
+    )
+    expect(state.list.push(4)).toBe(7)
+    expect(Reflect.deleteProperty(state, 'missing')).toBe(true)
+
+    Object.defineProperty(state.list, '1', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: 8,
+    })
+    expect(state.list[1]).toBe(8)
+  })
+
+  it('notifies readers when a value property is redefined', () => {
+    const state = reactive({ a: 1 })
+    expect(state.a).toBe(1)
+    Object.defineProperty(state, 'a', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: 2,
+    })
+    expect(state.a).toBe(2)
+  })
+
+  it('covers same-value writes and getter-only accessors', () => {
+    const state = reactive({ a: 1, get b() { return 2 } })
+    state.a = 1
+    expect(state.a).toBe(1)
+    expect(Reflect.set(state, 'b', 3)).toBe(false)
+    expect(state.b).toBe(2)
+  })
+
+  it('rejects deleting a non-configurable property', () => {
+    const state = reactive({ fixed: 1 })
+    Object.defineProperty(toRaw(state), 'fixed', {
+      configurable: false,
+      enumerable: true,
+      writable: true,
+      value: 1,
+    })
+    expect(Reflect.deleteProperty(state, 'fixed')).toBe(false)
+  })
+
+  it('reports failed defineProperty calls', () => {
+    const state = reactive({ a: 1 })
+    Object.defineProperty(toRaw(state), 'a', {
+      configurable: false,
+      enumerable: true,
+      writable: false,
+      value: 1,
+    })
+    expect(Reflect.defineProperty(state, 'a', { value: 2 })).toBe(false)
+
+    const list = reactive([1, 2])
+    Object.defineProperty(toRaw(list), '0', {
+      configurable: false,
+      enumerable: true,
+      writable: false,
+      value: 1,
+    })
+    expect(Reflect.defineProperty(list, '0', { value: 2 })).toBe(false)
+  })
+
+  it('bumps array keys when defineProperty extends the array', () => {
+    const list = reactive([1, 2])
+    Object.defineProperty(list, '5', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: 9,
+    })
+    expect(list.length).toBe(6)
+  })
+
+  it('redefines an accessor and switches it back to data', () => {
+    const state = reactive({
+      get a() {
+        return 1
+      },
+      set a(_value: number) {},
+    })
+
+    expect(state.a).toBe(1)
+    Object.defineProperty(state, 'a', {
+      configurable: true,
+      enumerable: true,
+      get: () => 2,
+      set: () => {},
+    })
+    expect(state.a).toBe(2)
+
+    Object.defineProperty(state, 'a', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: 5,
+    })
+    expect(state.a).toBe(5)
+  })
+
+  it('returns marked-raw and non-plain values from readonly views', () => {
+    const raw = { a: 1 }
+    expect(readonlyView(markRaw(raw))).toBe(raw)
+    const map = new Map()
+    expect(readonlyView(map)).toBe(map)
+  })
+
+  it('ignores locking keys on a non-reactive object', () => {
+    expect(() => lockReactiveKeys({}, ['a'])).not.toThrow()
+  })
+
+  it('warns when writing __proto__ in dev mode', async () => {
+    const { setDevMode } = await import('../src/env')
+    setDevMode(true)
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const state = reactive({})
+    Reflect.set(state, '__proto__', {})
+    Reflect.defineProperty(state, '__proto__', { value: {} })
+    expect(spy).toHaveBeenCalled()
+    setDevMode(false)
+    spy.mockRestore()
+  })
+})
+
+describe('readonly views', () => {
+  it('rejects prototype and extensibility changes', () => {
+    const view = readonlyView({ a: 1 })
+    expect(() => Object.setPrototypeOf(view, null)).toThrow(TypeError)
+    expect(() => Object.preventExtensions(view)).toThrow(TypeError)
+    expect(() => Object.defineProperty(view, 'a', { value: 2 })).toThrow(TypeError)
+  })
+
+  it('wraps getter descriptors and leaves setter-only descriptors', () => {
+    const view = readonlyView({
+      get nested() {
+        return { a: 1 }
+      },
+      set other(_value: number) {},
+    })
+
+    const getter = Object.getOwnPropertyDescriptor(view, 'nested')
+    expect(getter?.get?.()).toEqual({ a: 1 })
+
+    const setter = Object.getOwnPropertyDescriptor(view, 'other')
+    expect(setter?.get).toBeUndefined()
+  })
+
+  it('creates a view for raw objects and reuses it', () => {
+    const raw = { nested: { a: 1 } }
+    const view = readonlyView(raw)
+    expect(view.nested.a).toBe(1)
+    expect(readonlyView(view)).toBe(view)
   })
 })

@@ -38,7 +38,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/clean.mjs && tsup && node scripts/copy-miniprogram-entry.mjs",
@@ -49,8 +49,8 @@
     "test:coverage": "vitest run --coverage",
     "size": "node scripts/size.mjs",
     "example:prepare": "npm run build && node scripts/prepare-example.mjs",
-    "lint": "tsc --noEmit",
-    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build && pnpm typecheck:dist && pnpm size",
+    "lint": "oxlint src test scripts tsup.config.ts vitest.config.ts",
+    "prepublishOnly": "pnpm run lint && pnpm typecheck && pnpm test && pnpm build && pnpm typecheck:dist && pnpm size",
     "example:check": "node scripts/check-example.cjs",
     "typecheck:dist": "tsc -p tsconfig.dist.json",
     "release": "bumpp --preid alpha --commit \"chore(release): {version}\" --tag \"v{version}\""
@@ -61,6 +61,7 @@
     "alien-signals": "^3.2.1",
     "bumpp": "^12.3.0",
     "miniprogram-api-typings": "^5.3.1",
+    "oxlint": "^1.96.0",
     "terser": "^5.51.4",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",

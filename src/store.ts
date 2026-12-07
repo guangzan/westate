@@ -297,6 +297,7 @@ export function defineStore<T extends object>(
 
     getOwnPropertyDescriptor(target, key) {
       const own = Reflect.getOwnPropertyDescriptor(target, key)
+      /* v8 ignore next -- the store proxy target is always empty */
       if (own !== undefined) return own
       if (typeof key === 'symbol') return undefined
       if (SPECIAL_KEYS.has(key)) {

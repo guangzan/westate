@@ -60,6 +60,8 @@ export interface SharedState {
   storeActions: WeakSet<Function>
   /** Instances bound by a `selectState` lifecycle, with their source maps. */
   selectionSources: WeakMap<object, object>
+  /** `selectState()` sources contributed by each wrapped Behavior. */
+  behaviorSources: WeakMap<object, Record<string, () => unknown>>
   /** Whether this app has ever called `selectState()`. */
   selectionUsed: boolean
   bindings: WeakMap<object, BindingRecord>
@@ -83,6 +85,11 @@ let localShared: SharedState | undefined
  * Resolves the host global object without assuming `globalThis` exists.
  * Some older mini-program base libraries do not expose `globalThis`.
  */
+/** @internal Test helper: clears the cached host resolution. */
+export function resetHostCache(): void {
+  cachedHost = undefined
+}
+
 export function getHost(): Record<PropertyKey, unknown> {
   if (cachedHost !== undefined) return cachedHost
   if (typeof globalThis !== 'undefined') {
@@ -96,11 +103,14 @@ export function getHost(): Record<PropertyKey, unknown> {
   } else {
     try {
       const resolved = Function('return this')() as unknown
-      cachedHost =
+      if (
         resolved !== null &&
         (typeof resolved === 'object' || typeof resolved === 'function')
-          ? (resolved as Record<PropertyKey, unknown>)
-          : {}
+      ) {
+        cachedHost = resolved as Record<PropertyKey, unknown>
+      } else {
+        cachedHost = {}
+      }
     } catch {
       cachedHost = {}
     }
@@ -122,6 +132,7 @@ function createShared(): SharedState {
     selectionCheckGeneration: 0,
     storeActions: new WeakSet(),
     selectionSources: new WeakMap(),
+    behaviorSources: new WeakMap(),
     selectionUsed: false,
     bindings: new WeakMap(),
     taskQueue: [],

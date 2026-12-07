@@ -17,6 +17,22 @@ export interface PersistStorage {
 
 type PersistState<S> = S extends { $state: infer State } ? State : S
 
+type PersistRootKey<S extends object> = Extract<
+  keyof PersistState<S>,
+  string
+>
+
+/**
+ * A state path accepted by `persistStore()`. The root key is checked against
+ * the store's state; nested segments stay open because array indices are
+ * runtime data.
+ */
+export type PersistPath<S extends object> =
+  | PersistRootKey<S>
+  | `${PersistRootKey<S>}.${string}`
+  | `${PersistRootKey<S>}[${string}]`
+  | `${PersistRootKey<S>}[${string}].${string}`
+
 export interface PersistOptions<S extends object> {
   /** Storage key. Namespace it, e.g. `"my-app/cart"`. */
   key: string
@@ -25,8 +41,8 @@ export interface PersistOptions<S extends object> {
    * then `localStorage`, then an in-memory map.
    */
   storage?: PersistStorage
-  /** Persist only these paths. */
-  paths?: readonly string[]
+  /** Persist only these paths. Root keys are checked against the state. */
+  paths?: readonly PersistPath<S>[]
   /**
    * Custom selector over state only. Takes precedence over `paths` and must
    * return synchronously. Requires `apply`, because automatic restoration
@@ -128,25 +144,22 @@ function encodePersistValue(value: unknown, path = 'root'): unknown {
       encodePersistValue(item, `${path}[${index}]`),
     )
   }
-  if (isPlainObject(value)) {
-    const entries: Array<[string, unknown]> = []
-    for (const key of Object.keys(value)) {
-      entries.push([
-        key,
-        encodePersistValue(value[key], path === 'root' ? key : `${path}.${key}`),
-      ])
-    }
-    if (Object.prototype.hasOwnProperty.call(value, TYPE_KEY)) {
-      return { [TYPE_KEY]: 'object', value: entries }
-    }
-    const output: Record<string, unknown> = {}
-    for (const [key, item] of entries) setRecordKey(output, key, item)
-    return output
+  // `snapshot()` has already rejected non-plain values, so anything left is a
+  // plain object.
+  const record = value as Record<string, unknown>
+  const entries: Array<[string, unknown]> = []
+  for (const key of Object.keys(record)) {
+    entries.push([
+      key,
+      encodePersistValue(record[key], path === 'root' ? key : `${path}.${key}`),
+    ])
   }
-  const tag = Object.prototype.toString.call(value)
-  throw new TypeError(
-    `[xinhao] persistStore() only supports JSON-safe state (plain objects, arrays, Date, primitives); found ${tag} at "${path}".`,
-  )
+  if (Object.prototype.hasOwnProperty.call(record, TYPE_KEY)) {
+    return { [TYPE_KEY]: 'object', value: entries }
+  }
+  const output: Record<string, unknown> = {}
+  for (const [key, item] of entries) setRecordKey(output, key, item)
+  return output
 }
 
 function decodePersistValue(value: unknown): unknown {
@@ -207,8 +220,6 @@ interface WxStorageApi {
   setStorageSync?: (key: string, value: unknown) => void
   removeStorageSync?: (key: string) => void
 }
-
-declare const wx: WxStorageApi | undefined
 
 const memoryStorage = new Map<string, string>()
 
@@ -287,7 +298,7 @@ function isStorageNotFound(error: unknown): boolean {
 }
 
 function callWx<T>(
-  api: ((options: Record<string, unknown>) => unknown) | undefined,
+  api: (options: Record<string, unknown>) => unknown,
   options: Record<string, unknown>,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -301,11 +312,6 @@ function callWx<T>(
       if (settled) return
       settled = true
       reject(error)
-    }
-
-    if (api === undefined) {
-      fail(new TypeError('[xinhao] storage API is unavailable.'))
-      return
     }
 
     try {
@@ -324,11 +330,14 @@ function callWx<T>(
 }
 
 function createWxStorage(wx: WxStorageApi): PersistStorage | undefined {
-  if (wx.getStorage && wx.setStorage) {
+  const getStorage = wx.getStorage
+  const setStorage = wx.setStorage
+  const removeStorage = wx.removeStorage
+  if (getStorage && setStorage) {
     return {
       async get(key) {
         try {
-          const result = await callWx<{ data?: unknown }>(wx.getStorage, {
+          const result = await callWx<{ data?: unknown }>(getStorage, {
             key,
           })
           return result?.data as string | null | undefined
@@ -338,12 +347,12 @@ function createWxStorage(wx: WxStorageApi): PersistStorage | undefined {
         }
       },
       async set(key, value) {
-        await callWx(wx.setStorage, { key, data: value })
+        await callWx(setStorage, { key, data: value })
       },
-      remove: wx.removeStorage
+      remove: removeStorage
         ? async (key) => {
             try {
-              await callWx(wx.removeStorage, { key })
+              await callWx(removeStorage, { key })
             } catch (error) {
               if (!isStorageNotFound(error)) throw error
             }
@@ -378,10 +387,8 @@ function getDefaultStorage(): PersistStorage {
       removeItem(key: string): void
     }
   }
-  const wxApi = g.wx ?? (typeof wx !== 'undefined' ? wx : undefined)
-  const localStorageApi =
-    g.localStorage ??
-    (typeof localStorage !== 'undefined' ? localStorage : undefined)
+  const wxApi = g.wx
+  const localStorageApi = g.localStorage
 
   if (wxApi) {
     const storage = createWxStorage(wxApi)
@@ -663,18 +670,13 @@ export async function persistStore<S extends object>(
   }
 
   const write = async (value: unknown): Promise<boolean> => {
-    let serialized: string
-    try {
-      const envelope: Envelope = {
-        __xinhao__: 1,
-        v: version,
-        d: encodePersistValue(value),
-      }
-      serialized = JSON.stringify(envelope)
-    } catch (error) {
-      report(error)
-      return false
+    // `snapshot()` has already rejected anything JSON cannot encode.
+    const envelope: Envelope = {
+      __xinhao__: 1,
+      v: version,
+      d: encodePersistValue(value),
     }
+    const serialized = JSON.stringify(envelope)
 
     try {
       await storage.set(options.key, serialized)
@@ -716,7 +718,6 @@ export async function persistStore<S extends object>(
   let writeWaiters: Array<() => void> = []
 
   const drain = async (): Promise<void> => {
-    if (writing) return
     writing = true
 
     try {

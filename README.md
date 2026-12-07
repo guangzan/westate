@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/xinhao"><img alt="npm" src="https://img.shields.io/npm/v/xinhao?style=flat-square" /></a>
+  <a href="https://bundlephobia.com/package/xinhao"><img alt="build size" src="https://img.shields.io/bundlephobia/minzip/xinhao?label=build%20size&style=flat-square" /></a>
   <a href="https://github.com/guangzan/xinhao/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/guangzan/xinhao/ci.yml?branch=main&style=flat-square" /></a>
   <a href="https://www.npmjs.com/package/xinhao"><img alt="license" src="https://img.shields.io/npm/l/xinhao?style=flat-square" /></a>
   <a href="https://guangzan.github.io/xinhao/"><img alt="docs" src="https://img.shields.io/badge/docs-guangzan.github.io%2Fxinhao-07c160?style=flat-square" /></a>
@@ -86,6 +87,10 @@ Page({
     double: selectState(() => counter.double),
   },
   increment: counter.increment,
+  // WXML 事件会把 event 作为第一个参数，带参数的动作用页面方法包一层。
+  onIncrement() {
+    this.increment(1)
+  },
 })
 ```
 
@@ -121,16 +126,25 @@ Component({
 import { persistStore } from 'xinhao'
 import { cart } from './stores/cart'
 
-const handle = await persistStore(cart, {
-  key: 'shop/cart',
-  paths: ['items', 'coupon'],
-  debounce: 200,
-  version: 2,
-})
+// 恢复是异步的，放进启动流程。
+async function setupPersistence() {
+  const handle = await persistStore(cart, {
+    key: 'shop/cart',
+    paths: ['items', 'coupon'],
+    debounce: 200,
+    version: 2,
+  })
 
-// 切后台时主动写入
-wx.onAppHide(() => {
-  void handle.flush()
+  // 切后台时主动写入
+  wx.onAppHide(() => {
+    void handle.flush()
+  })
+}
+
+App({
+  async onLaunch() {
+    await setupPersistence()
+  },
 })
 ```
 

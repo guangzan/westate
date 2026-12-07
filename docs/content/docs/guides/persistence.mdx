@@ -8,26 +8,28 @@ description: 版本迁移、恢复顺序与切后台 flush。
 ## 版本迁移
 
 ```ts
-import { persistStore } from 'xinhao'
+import { persistStore, type PersistHandle } from 'xinhao'
 import { settings } from './stores/settings'
 
-const handle = await persistStore(settings, {
-  key: 'settings',
-  paths: ['theme', 'fontSize'],
-  version: 3,
-  migrate(saved, fromVersion) {
-    if (fromVersion !== undefined && fromVersion < 3) {
-      return {
-        ...(saved as object),
-        fontSize: (saved as { fontSize?: number }).fontSize ?? 14,
+export async function setupPersistence(): Promise<PersistHandle> {
+  return persistStore(settings, {
+    key: 'settings',
+    paths: ['theme', 'fontSize'],
+    version: 3,
+    migrate(saved, fromVersion) {
+      if (fromVersion !== undefined && fromVersion < 3) {
+        return {
+          ...(saved as object),
+          fontSize: (saved as { fontSize?: number }).fontSize ?? 14,
+        }
       }
-    }
-    return saved
-  },
-})
+      return saved
+    },
+  })
+}
 ```
 
-`migrate` 返回当前 state 结构。默认恢复只写回当前 state 中已有的键，因此已重命名的键必须通过 `migrate` 映射，否则会被忽略。
+`migrate` 返回当前 state 结构。默认恢复只写回当前 state 中已有的键，因此已重命名的键必须通过 `migrate` 映射，否则会被忽略。`paths` 的根键会按 store state 做类型检查。
 
 需要在首屏使用恢复值时，在进入页面前 `await`。否则页面先用默认值渲染，恢复完成后再通过响应式更新。
 
@@ -36,8 +38,15 @@ const handle = await persistStore(settings, {
 写入默认有 `debounce`，最后一次写入可能还停留在待写队列里。小程序切后台时主动 flush，避免进程被回收前丢数据。
 
 ```ts
-wx.onAppHide(() => {
-  void handle.flush()
+import { setupPersistence } from './persistence'
+
+App({
+  async onLaunch() {
+    const handle = await setupPersistence()
+    wx.onAppHide(() => {
+      void handle.flush()
+    })
+  },
 })
 ```
 

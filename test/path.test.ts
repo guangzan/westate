@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { getByPath, parsePath, setByPath } from '../src/path'
 
 describe('path helpers', () => {
+  it('rejects non-string paths', () => {
+    expect(() => parsePath(1 as never)).toThrow(/must be a string/)
+  })
+
   it('parses dotted and bracket paths', () => {
     expect(parsePath('user.name')).toEqual(['user', 'name'])
     expect(parsePath('todos[0].title')).toEqual(['todos', 0, 'title'])
@@ -22,6 +26,8 @@ describe('path helpers', () => {
     setByPath(target, 'user.name', 'Grace')
     setByPath(target, 'list[0]', 9)
     setByPath(target, 'new.nested.value', 1)
+    setByPath(target, 'matrix[0][1]', 5)
+    expect(target.matrix[0][1]).toBe(5)
 
     expect(target.user.name).toBe('Grace')
     expect(target.list[0]).toBe(9)
@@ -53,6 +59,9 @@ describe('path helpers', () => {
     expect(setByPath(target, 'profile.name', 'Ada', { create: false })).toBe(
       true,
     )
+    expect(
+      setByPath({ a: 1 }, 'a.b', 2, { create: false }),
+    ).toBe(false)
 
     expect(target.user).toBeNull()
     expect(target.list).toEqual([])

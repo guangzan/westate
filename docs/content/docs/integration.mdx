@@ -12,6 +12,9 @@ description: selectState、action、字段名与生命周期的约束清单。
 - 只订阅声明过的字段。未声明的 store 字段变化不会触发 `setData`。
 - 绑定在 `onHide` 期间保持，在 `onUnload` 或 `detached` 时自动释放。
 - 组件的 `data` 字段不能与同名 `properties` 冲突。
+- `Behavior` 的 `data` 顶层同样支持 `selectState()`。使用该 Behavior 的页面或组件会在 `onLoad` / `attached` 时一次性绑定所有来源。
+- 同一个 data 键不能跨 Behavior 与页面/组件重复选择，也不能在两个 Behavior 之间重复。重复会在注册期抛错。
+- `Behavior` 里的 store action 放进 `methods`，放在顶层会抛错。
 - store action 不能放进 `data`，不能使用框架保留名，例如生命周期钩子、`data`、`methods`、`properties`、`setData`。
 - `defineConfig()` 缺失或补丁被关闭时，未消费的 `selectState()` 标记会在微任务中通过 `console.error` 报告。
 

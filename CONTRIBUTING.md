@@ -1,18 +1,22 @@
 # Contributing
 
-感谢参与。提交前请确保：
+感谢参与。需要 Node.js 22 及以上版本。提交前请确保：
 
 ```bash
 pnpm install
+pnpm run lint
 pnpm typecheck
 pnpm test:coverage
 pnpm build
+pnpm typecheck:dist
 pnpm size
+pnpm example:prepare
+pnpm example:check
 ```
 
 - 新增行为需要测试；修复 bug 请先补回归测试。
 - 保持核心入口体积：`pnpm size` 超过阈值会失败。
-- 文档中的 API 变更需同步更新 `README.md`（全部文档都在这一个文件内）。
+- 文档站内容在 `docs/content/docs/`，`README.md` 是 npm 页面入口。API 变更需同步更新两处。
 - 提交信息建议使用 Conventional Commits（`feat:`、`fix:`、`docs:`、`perf:`）。
 
 ## 发布

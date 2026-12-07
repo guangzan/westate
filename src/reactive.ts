@@ -136,6 +136,7 @@ function getAccessorValue(node: ReactiveNode, key: PropertyKey): unknown {
 
 function wrapArrayResult(node: ReactiveNode, result: unknown): unknown {
   if (result === null || typeof result !== 'object') return result
+  /* v8 ignore next -- array mutators only return arrays or numbers */
   if (!Array.isArray(result)) return wrapValue(result)
   if (result === node.raw) return node.proxy
   return result.map((value) => wrapValue(value))
@@ -224,10 +225,8 @@ function getArrayProperty(node: ReactiveNode, key: PropertyKey): unknown {
 const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
   get(target, key, receiver) {
     const node = rawNode.get(target)
-    if (node === undefined) {
-      // The target is used by a second proxy layer (should not happen).
-      return Reflect.get(target, key, receiver)
-    }
+    /* v8 ignore next -- a proxy target always has a node */
+    if (node === undefined) return Reflect.get(target, key, receiver)
 
     if (node.isArray) return getArrayProperty(node, key)
 
@@ -259,6 +258,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
   set(target, key, value) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.set(target, key, value)
 
     const rawValue = toRawValue(value)
@@ -331,6 +331,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
   deleteProperty(target, key) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.deleteProperty(target, key)
 
     if (node.lockedKeys !== undefined) {
@@ -369,6 +370,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
   has(target, key) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.has(target, key)
     if (node.isArray) node.versionSignal()
     else node.keySignal()
@@ -377,6 +379,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
   ownKeys(target) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.ownKeys(target)
     node.keySignal()
     return Reflect.ownKeys(node.raw)
@@ -384,12 +387,14 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
 
   getOwnPropertyDescriptor(target, key) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.getOwnPropertyDescriptor(target, key)
     return Reflect.getOwnPropertyDescriptor(node.raw, key)
   },
 
   defineProperty(target, key, descriptor) {
     const node = rawNode.get(target)
+    /* v8 ignore next -- a proxy target always has a node */
     if (node === undefined) return Reflect.defineProperty(target, key, descriptor)
     if (node.lockedKeys !== undefined) {
       lockWarning(key)
@@ -418,6 +423,7 @@ const proxyHandler: ProxyHandler<Record<PropertyKey, unknown>> = {
     const success = Reflect.defineProperty(node.raw, key, descriptor)
     if (!success) return false
     const resulting = Object.getOwnPropertyDescriptor(node.raw, key)
+    /* v8 ignore next -- a successful defineProperty always leaves a descriptor */
     if (resulting === undefined) return true
     const isAccessor =
       resulting.get !== undefined || resulting.set !== undefined
@@ -661,7 +667,7 @@ function cloneSnapshot(
   if (Array.isArray(value)) {
     if (seen.has(raw)) {
       throw new TypeError(
-        `[xinhao] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
+        `[xinhao] Circular state detected at "${path}". setData requires a JSON-like tree.`,
       )
     }
     seen.add(raw)
@@ -681,7 +687,7 @@ function cloneSnapshot(
   if (isPlainObject(raw)) {
     if (seen.has(raw)) {
       throw new TypeError(
-        `[xinhao] Circular state detected at "${path || 'root'}". setData requires a JSON-like tree.`,
+        `[xinhao] Circular state detected at "${path}". setData requires a JSON-like tree.`,
       )
     }
     seen.add(raw)

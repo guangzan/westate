@@ -298,3 +298,32 @@ describe('action', () => {
     expect(() => action(1 as never)).toThrow(TypeError)
   })
 })
+
+describe('computed helper members', () => {
+  it('exposes peek, valueOf, toString and toJSON', () => {
+    const count = signal(2)
+    const double = computed(() => count.value * 2)
+
+    expect(double.peek()).toBe(4)
+    expect(double.valueOf()).toBe(4)
+    expect(String(double)).toBe('4')
+    expect(double.toJSON()).toBe(4)
+  })
+
+  it('subscribes to a computed value', () => {
+    const count = signal(2)
+    const double = computed(() => count.value * 2)
+    const seen: number[] = []
+    const stop = double.subscribe((value) => seen.push(value))
+
+    count.value = 3
+    stop()
+    expect(seen).toEqual([4, 6])
+  })
+})
+
+describe('effect validation', () => {
+  it('rejects a non-function', () => {
+    expect(() => effect(1 as never)).toThrow(TypeError)
+  })
+})

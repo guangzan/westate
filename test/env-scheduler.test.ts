@@ -25,6 +25,21 @@ describe('scheduler', () => {
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
   })
+
+  it('falls back to setTimeout when Promise is unavailable', async () => {
+    const calls: string[] = []
+    vi.stubGlobal('Promise', undefined)
+    try {
+      queueTask(() => calls.push('later'))
+      expect(calls).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(calls).toEqual(['later'])
+    flushTaskQueue()
+  })
 })
 
 describe('env', () => {
@@ -55,7 +70,8 @@ describe('env', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     env.setDevMode(false)
     env.reportError(new Error('x'), 'ctx')
-    expect(errorSpy).toHaveBeenCalled()
+    env.reportError(new Error('y'))
+    expect(errorSpy).toHaveBeenCalledTimes(2)
 
     warnSpy.mockRestore()
     errorSpy.mockRestore()

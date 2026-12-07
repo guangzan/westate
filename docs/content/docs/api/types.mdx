@@ -16,6 +16,7 @@ import type {
   MaybePromise,
   PersistHandle,
   PersistOptions,
+  PersistPath,
   PersistStorage,
   ReadonlySignal,
   SetDataInstance,
@@ -35,6 +36,10 @@ import type {
 - `ReadonlySignal<V>` 是 `Signal` 和 `Computed` 的公共父接口，用于只读位置。
 - 普通函数保留原签名。
 - 其他类型在 `defineStore()` 调用处报错。
+
+## 持久化路径
+
+`PersistPath<S>` 是 `persistStore()` 的 `paths` 接受的状态路径。根键从 state 推导，嵌套段保持开放，因为数组下标是运行期数据。拼错根键会在类型层报错。
 
 ## 只读与可写映射
 

@@ -98,7 +98,6 @@ function diffInto(
     for (let i = 0; i < next.length; i++) {
       if (!deepEqual(previous[i], next[i])) changed++
     }
-    if (changed === 0) return
     if (changed > Math.max(4, next.length * 0.3)) {
       payload[path] = next
       return
@@ -222,9 +221,8 @@ export function bindData(
     const rollback = (error: unknown): void => {
       if (disposed) return
       for (const change of changes) {
-        const newest = hasOwn(observed, change.key)
-          ? observed[change.key]
-          : change.next
+        // Every change key passed through an effect, which records `observed`.
+        const newest = observed[change.key]
         lastSent[change.key] = UNKNOWN
         failed.set(change.key, newest)
       }
@@ -246,6 +244,7 @@ export function bindData(
   }
 
   function schedule(): void {
+    /* v8 ignore next -- effects are stopped before dispose can be observed here */
     if (disposed) return
     if (scheduled) return
     scheduled = true
@@ -261,6 +260,7 @@ export function bindData(
     let failureReported = false
     stops.push(
       effect(() => {
+        /* v8 ignore next -- the effect is stopped when the binding disposes */
         if (disposed) return
         let next: unknown
         try {

@@ -6,6 +6,49 @@ import { reactive } from '../src/reactive'
 import { flushTaskQueue } from '../src/scheduler'
 import { createInstance } from './helpers'
 
+describe('bindData validation', () => {
+  it('requires a host with setData', () => {
+    expect(() => bindData({} as never, {})).toThrow(/setData/)
+  })
+
+  it('reports initial and persistent snapshot failures', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const instance = createInstance({ count: () => 1 })
+    const binding = bindData(instance, { count: () => () => 1 })
+
+    flushTaskQueue()
+    expect(spy).toHaveBeenCalled()
+    expect(instance.calls).toEqual([])
+    binding.dispose()
+    spy.mockRestore()
+  })
+
+  it('ignores a rejection that arrives after dispose', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let reject: ((error: unknown) => void) | undefined
+    const count = signal(0)
+    const instance = {
+      data: { count: 0 },
+      setData() {
+        return new Promise<void>((_resolve, rejectPromise) => {
+          reject = rejectPromise
+        })
+      },
+    }
+
+    const binding = bindData(instance, { count: () => count() })
+    count(1)
+    flushTaskQueue()
+    binding.dispose()
+    reject!(new Error('late'))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  })
+})
+
 describe('bindData', () => {
   it('does not setData when initial values match', () => {
     const count = signal(0)
@@ -593,10 +636,34 @@ describe('bindData', () => {
   })
 })
 
+describe('binding lifecycle edges', () => {
+  it('flushes nothing when no source is pending', () => {
+    const instance = createInstance({ count: 0 })
+    const binding = bindData(instance, { count: () => 0 })
+    flushTaskQueue()
+    const record = getBinding(instance)!
+    record.flush()
+    expect(instance.calls).toEqual([])
+    binding.dispose()
+  })
+
+  it('ignores flush and dispose after dispose', () => {
+    const instance = createInstance({ count: 0 })
+    const binding = bindData(instance, { count: () => 0 })
+    flushTaskQueue()
+    const record = getBinding(instance)!
+    binding.dispose()
+    binding.dispose()
+    record.flush()
+    expect(instance.calls).toEqual([])
+  })
+})
+
 describe('equal helpers', () => {
   it('compares snapshots', () => {
     expect(deepEqual({ a: [1, 2] }, { a: [1, 2] })).toBe(true)
     expect(deepEqual({ a: [1, 2] }, { a: [1, 3] })).toBe(false)
+    expect(deepEqual({ a: 1 }, { b: 1 })).toBe(false)
     expect(deepEqual(new Date(0), new Date(0))).toBe(true)
     expect(deepEqual(NaN, NaN)).toBe(true)
   })

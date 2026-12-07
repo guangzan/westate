@@ -38,5 +38,6 @@ export {
   type MaybePromise,
   type PersistHandle,
   type PersistOptions,
+  type PersistPath,
   type PersistStorage,
 } from './persist'

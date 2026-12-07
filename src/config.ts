@@ -2,7 +2,9 @@ import { bindData, getBinding } from './binding'
 import { reportError, setDevMode } from './env'
 import {
   assertActionKey,
+  collectBehaviorSources,
   isStoreAction,
+  mergeSelectionSources,
   resolveSelectionData,
   type SelectionReader,
 } from './selection'
@@ -13,6 +15,11 @@ export interface DefineConfigOptions {
   patchPage?: boolean
   /** Patch the global `Component` constructor. Default `true`. */
   patchComponent?: boolean
+  /**
+   * Patch the global `Behavior` constructor when it exists. Default `true`.
+   * Hosts without `Behavior` are skipped instead of failing.
+   */
+  patchBehavior?: boolean
   /** Enable development warnings. Default `false`. */
   devMode?: boolean
 }
@@ -23,12 +30,19 @@ type AnyConstructor = ((options: any) => unknown) & {
   [INSTALLED]?: boolean
 }
 
-const OPTION_KEYS = new Set(['patchPage', 'patchComponent', 'devMode'])
+const OPTION_KEYS = new Set([
+  'patchPage',
+  'patchComponent',
+  'patchBehavior',
+  'devMode',
+])
 
 let pageOriginal: AnyConstructor | undefined
 let pagePatched: AnyConstructor | undefined
 let componentOriginal: AnyConstructor | undefined
 let componentPatched: AnyConstructor | undefined
+let behaviorOriginal: AnyConstructor | undefined
+let behaviorPatched: AnyConstructor | undefined
 
 function dataKeysOf(data: unknown): ReadonlySet<string> {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
@@ -42,7 +56,10 @@ function dataKeysOf(data: unknown): ReadonlySet<string> {
  * handed to the renderer (or dropped), never called, and would break the
  * single-shape contract, so reject it at registration.
  */
-function assertNoActionInData(data: unknown, target: 'page' | 'component'): void {
+function assertNoActionInData(
+  data: unknown,
+  target: 'page' | 'component' | 'behavior',
+): void {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) return
   for (const key of Object.keys(data)) {
     if (isStoreAction((data as Record<string, unknown>)[key])) {
@@ -56,6 +73,7 @@ function assertNoActionInData(data: unknown, target: 'page' | 'component'): void
 function assertNoPropertyCollisions(
   options: Record<string, any>,
   sources: Record<string, SelectionReader>,
+  target: 'component' | 'behavior' = 'component',
 ): void {
   const properties = options.properties
   if (
@@ -68,7 +86,28 @@ function assertNoPropertyCollisions(
   for (const key of Object.keys(sources)) {
     if (Object.prototype.hasOwnProperty.call(properties, key)) {
       throw new Error(
-        `[xinhao] Cannot select data key "${key}": the component property already defines it.`,
+        `[xinhao] Cannot select data key "${key}": the ${target} property already defines it.`,
+      )
+    }
+  }
+}
+
+/**
+ * Behavior data is merged into the page/component data, and the host lets the
+ * page/component definition win. A selected field that also exists as literal
+ * data would be silently shadowed, so reject it at registration.
+ */
+function assertNoBehaviorDataCollisions(
+  data: unknown,
+  sources: Record<string, SelectionReader> | undefined,
+  target: 'page' | 'component',
+): void {
+  if (sources === undefined) return
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return
+  for (const key of Object.keys(sources)) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      throw new Error(
+        `[xinhao] Cannot select data key "${key}" from a behavior: the ${target} data already defines it.`,
       )
     }
   }
@@ -205,27 +244,58 @@ function wrapComponentLifecycle(
   return next
 }
 
+interface ResolvedOptions {
+  readonly data: unknown
+  readonly dataKeys: ReadonlySet<string>
+  readonly sources: Record<string, SelectionReader> | undefined
+}
+
 /**
- * Resolves `selectState()` markers and wraps the page lifecycle. Options without
- * selections are validated and returned untouched, so apps that never use
- * `selectState()` keep the exact original options object.
+ * Collects the selections declared by the options themselves and by every
+ * wrapped behavior they list. Duplicate fields fail here so each data key has
+ * exactly one owner.
+ */
+function resolveOptionsSources(
+  options: Record<string, any>,
+  target: 'page' | 'component',
+): ResolvedOptions {
+  const resolved = resolveSelectionData(options.data)
+  const data = resolved?.data ?? options.data
+  const dataKeys = dataKeysOf(data)
+  const behaviorSources = collectBehaviorSources(options.behaviors)
+  assertNoBehaviorDataCollisions(data, behaviorSources, target)
+  const sources = mergeSelectionSources(
+    behaviorSources,
+    resolved?.sources ?? {},
+    `behaviors and the ${target} data`,
+  )
+  return { data, dataKeys, sources }
+}
+
+/**
+ * Resolves `selectState()` markers and wraps the page lifecycle. Behavior
+ * selections are merged with the page's own fields before binding. Options
+ * without selections are validated and returned untouched, so apps that never
+ * use `selectState()` keep the exact original options object.
  */
 export function wrapPageOptions(options: any): any {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     return options
   }
 
-  const resolved = resolveSelectionData(options.data)
-  const data = resolved?.data ?? options.data
-  const dataKeys = dataKeysOf(data)
+  const { data, dataKeys, sources } = resolveOptionsSources(options, 'page')
 
   assertNoActionInData(data, 'page')
   for (const key of Object.keys(options)) {
     assertActionKey(key, options[key], dataKeys, 'page')
   }
 
-  if (resolved === undefined) return options
-  return wrapPageLifecycle(options, data, resolved.sources)
+  if (sources === undefined) return options
+  return wrapPageLifecycle(
+    options,
+    data as Record<string, unknown>,
+    sources,
+  )
 }
 
 /** Same as `wrapPageOptions`, for `Component()`. */
@@ -234,14 +304,15 @@ export function wrapComponentOptions(options: any): any {
     return options
   }
 
-  const resolved = resolveSelectionData(options.data)
-  const data = resolved?.data ?? options.data
-  const dataKeys = dataKeysOf(data)
+  const { data, dataKeys, sources } = resolveOptionsSources(
+    options,
+    'component',
+  )
   const methods = options.methods
 
   assertNoActionInData(data, 'component')
-  if (resolved !== undefined) {
-    assertNoPropertyCollisions(options, resolved.sources)
+  if (sources !== undefined) {
+    assertNoPropertyCollisions(options, sources)
   }
 
   if (methods !== null && typeof methods === 'object' && !Array.isArray(methods)) {
@@ -264,8 +335,68 @@ export function wrapComponentOptions(options: any): any {
     }
   }
 
-  if (resolved === undefined) return options
-  return wrapComponentLifecycle(options, data, resolved.sources)
+  if (sources === undefined) return options
+  return wrapComponentLifecycle(
+    options,
+    data as Record<string, unknown>,
+    sources,
+  )
+}
+
+interface PreparedBehavior {
+  readonly options: any
+  readonly sources: Record<string, SelectionReader> | undefined
+}
+
+/**
+ * Resolves a behavior's own selections and folds in the selections of the
+ * behaviors it composes. The returned options carry initial snapshots; the
+ * sources are registered under the behavior object so the page or component
+ * that uses it can bind them all at once.
+ */
+function prepareBehaviorOptions(options: any): PreparedBehavior | undefined {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    return undefined
+  }
+
+  const resolved = resolveSelectionData(options.data)
+  const data = resolved?.data ?? options.data
+  const dataKeys = dataKeysOf(data)
+  const methods = options.methods
+
+  assertNoActionInData(data, 'behavior')
+  if (resolved !== undefined) {
+    assertNoPropertyCollisions(options, resolved.sources, 'behavior')
+  }
+
+  if (methods !== null && typeof methods === 'object' && !Array.isArray(methods)) {
+    for (const name of Object.keys(methods)) {
+      assertActionKey(
+        name,
+        (methods as Record<string, unknown>)[name],
+        dataKeys,
+        'behavior',
+        'methods',
+      )
+    }
+  }
+
+  for (const key of Object.keys(options)) {
+    if (key === 'methods' || key === 'behaviors') continue
+    if (isStoreAction(options[key])) {
+      assertActionKey(key, options[key], dataKeys, 'behavior', 'top-level')
+    }
+  }
+
+  const sources = mergeSelectionSources(
+    collectBehaviorSources(options.behaviors),
+    resolved?.sources ?? {},
+    'behaviors',
+  )
+  return {
+    options: resolved === undefined ? options : { ...options, data },
+    sources,
+  }
 }
 
 function assertOptions(
@@ -323,19 +454,21 @@ function assertOptions(
  * Call it once in `app.ts`, before pages are registered. Every call applies
  * the current options: omitted fields fall back to their defaults, and
  * `devMode` uses the last call's value. Constructor patching is idempotent;
- * setting `patchPage` / `patchComponent` to `false` skips new patches but
- * does not undo an existing one.
+ * setting `patchPage` / `patchComponent` / `patchBehavior` to `false` skips
+ * new patches but does not undo an existing one.
  */
 export function defineConfig(options: DefineConfigOptions = {}): void {
   assertOptions(options)
 
   const patchPage = options.patchPage ?? true
   const patchComponent = options.patchComponent ?? true
+  const patchBehavior = options.patchBehavior ?? true
   const devMode = options.devMode ?? false
 
   const g = getHost() as {
     Page?: unknown
     Component?: unknown
+    Behavior?: unknown
   }
 
   // Validate every enabled target before touching global state so a failure
@@ -382,6 +515,42 @@ export function defineConfig(options: DefineConfigOptions = {}): void {
       g.Component = componentPatched
     }
   }
+
+  // `Behavior` is optional: hosts without it (tests, plugins) keep working, and
+  // behaviors that declare no selections need no patch at all.
+  if (patchBehavior && typeof g.Behavior === 'function') {
+    const BehaviorCtor = g.Behavior as AnyConstructor
+    if (!BehaviorCtor[INSTALLED]) {
+      behaviorOriginal = BehaviorCtor
+      behaviorPatched = function (
+        this: unknown,
+        behaviorOptions: unknown,
+      ): unknown {
+        const prepared = prepareBehaviorOptions(behaviorOptions)
+        const result = behaviorOriginal!.call(
+          this,
+          prepared?.options ?? behaviorOptions,
+        )
+        // Hosts normally return the behavior object. Fall back to the caller's
+        // options object so the list passed to Component()/Page() still carries
+        // the sources on hosts whose Behavior() returns nothing.
+        const behavior =
+          result !== null && typeof result === 'object'
+            ? result
+            : behaviorOptions
+        if (
+          prepared?.sources !== undefined &&
+          behavior !== null &&
+          typeof behavior === 'object'
+        ) {
+          getShared().behaviorSources.set(behavior, prepared.sources)
+        }
+        return result
+      } as AnyConstructor
+      behaviorPatched[INSTALLED] = true
+      g.Behavior = behaviorPatched
+    }
+  }
 }
 
 /** @internal Restores patched constructors. Not exported from the package. */
@@ -389,6 +558,7 @@ export function uninstall(): void {
   const g = getHost() as {
     Page?: AnyConstructor
     Component?: AnyConstructor
+    Behavior?: AnyConstructor
   }
   if (pagePatched !== undefined && g.Page === pagePatched) {
     g.Page = pageOriginal
@@ -396,8 +566,13 @@ export function uninstall(): void {
   if (componentPatched !== undefined && g.Component === componentPatched) {
     g.Component = componentOriginal
   }
+  if (behaviorPatched !== undefined && g.Behavior === behaviorPatched) {
+    g.Behavior = behaviorOriginal
+  }
   pageOriginal = undefined
   pagePatched = undefined
   componentOriginal = undefined
   componentPatched = undefined
+  behaviorOriginal = undefined
+  behaviorPatched = undefined
 }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setDevMode } from '../src/env'
 import { persistStore, type PersistStorage } from '../src/persist'
 import { effect } from '../src/reactivity'
 import { signal } from '../src/signals'
@@ -63,6 +64,8 @@ describe('persistStore', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+    setDevMode(false)
   })
 
   it('rejects invalid options', async () => {
@@ -84,7 +87,7 @@ describe('persistStore', () => {
       persistStore(store, {
         key: 'store',
         storage: createStorage(),
-        paths: [''],
+        paths: ['' as never],
       }),
     ).rejects.toThrow('non-empty strings')
   })
@@ -392,7 +395,7 @@ describe('persistStore', () => {
     const handle = await persistStore(store, {
       key: 'store',
       storage,
-      paths: ['removed.name'],
+      paths: ['removed.name' as never],
       debounce: 0,
       onError,
     })
@@ -415,7 +418,7 @@ describe('persistStore', () => {
     const handle = await persistStore(store, {
       key: 'store',
       storage,
-      paths: ['missing.path'],
+      paths: ['missing.path' as never],
       debounce: 0,
       onError,
     })
@@ -980,6 +983,561 @@ describe('persistStore', () => {
 
     expect(setCount).toBe(2)
     expect(JSON.parse(data.get('store')!).d).toMatchObject({ count: 2 })
+    await handle.stop()
+  })
+
+  it('rejects a non-object store', async () => {
+    await expect(
+      persistStore(null as never, { key: 'store' }),
+    ).rejects.toThrow(/store object/)
+  })
+
+  it('encodes arrays in the stored envelope', async () => {
+    const store = defineStore(() => {
+      const items = signal([1, 2])
+      function add() {
+        items.value.push(3)
+      }
+      return { items, add }
+    })
+    const storage = createStorage()
+    const handle = await persistStore(store, {
+      key: 'array',
+      storage,
+      debounce: 0,
+    })
+
+    store.add()
+    await handle.flush()
+    expect(JSON.parse(storage.data.get('array')!).d.items).toEqual([1, 2, 3])
+    await handle.stop()
+  })
+
+  it('uses wx async storage callbacks and swallows not-found errors', async () => {
+    const data = new Map<string, string>([
+      ['wx', envelope({ count: 5 })],
+    ])
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => {
+        const value = data.get(options.key)
+        if (value === undefined) {
+          options.fail({ errMsg: 'getStorage:fail not found' })
+        } else {
+          options.success({ data: value })
+        }
+      },
+      setStorage: (options: any) => {
+        data.set(options.key, options.data)
+        options.success()
+      },
+      removeStorage: (options: any) => {
+        options.fail({ errMsg: 'removeStorage:fail not found' })
+      },
+    })
+
+    const store = createStore()
+    const handle = await persistStore(store, { key: 'wx', debounce: 0 })
+    expect(store.count).toBe(5)
+
+    store.increment()
+    await handle.flush()
+    expect(JSON.parse(data.get('wx')!).d.count).toBe(6)
+
+    await handle.clear()
+    expect(data.has('wx')).toBe(true)
+    await handle.stop()
+  })
+
+  it('awaits thenable wx storage APIs', async () => {
+    vi.stubGlobal('wx', {
+      getStorage: () => Promise.resolve({ data: envelope({ count: 4 }) }),
+      setStorage: () => Promise.resolve(),
+    })
+
+    const store = createStore()
+    const handle = await persistStore(store, { key: 'thenable', debounce: 0 })
+    expect(store.count).toBe(4)
+    await handle.stop()
+  })
+
+  it('reports wx reads and removes that fail for another reason', async () => {
+    const onError = vi.fn()
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => options.fail({ errMsg: 'boom' }),
+      setStorage: () => {},
+      removeStorage: (options: any) => options.fail({ errMsg: 'boom' }),
+    })
+
+    const handle = await persistStore(createStore(), {
+      key: 'wx-fail',
+      onError,
+    })
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalled()
+
+    await handle.clear()
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('falls back to wx sync storage', async () => {
+    const data = new Map<string, string>()
+    const removed: string[] = []
+    vi.stubGlobal('wx', {
+      getStorageSync: (key: string) => data.get(key) ?? '',
+      setStorageSync: (key: string, value: string) => {
+        data.set(key, value)
+      },
+      removeStorageSync: (key: string) => {
+        removed.push(key)
+        data.delete(key)
+      },
+    })
+
+    const store = createStore()
+    const handle = await persistStore(store, { key: 'sync', debounce: 0 })
+    store.increment()
+    await handle.flush()
+    expect(JSON.parse(data.get('sync')!).d.count).toBe(1)
+    await handle.clear()
+    expect(removed).toEqual(['sync'])
+    await handle.stop()
+  })
+
+  it('clears by writing an empty value when remove is unavailable', async () => {
+    const data = new Map<string, string>()
+    vi.stubGlobal('wx', {
+      getStorageSync: () => '',
+      setStorageSync: (key: string, value: string) => {
+        data.set(key, value)
+      },
+    })
+
+    const handle = await persistStore(createStore(), {
+      key: 'no-remove',
+      debounce: 0,
+    })
+    await handle.clear()
+    expect(data.get('no-remove')).toBe('')
+    await handle.stop()
+  })
+
+  it('falls back to localStorage and then memory', async () => {
+    const localData = new Map<string, string>()
+    vi.stubGlobal('wx', {})
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => localData.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        localData.set(key, value)
+      },
+      removeItem: (key: string) => {
+        localData.delete(key)
+      },
+    })
+
+    const store = createStore()
+    const localHandle = await persistStore(store, {
+      key: 'local',
+      debounce: 0,
+    })
+    store.increment()
+    await localHandle.flush()
+    expect(JSON.parse(localData.get('local')!).d.count).toBe(1)
+    await localHandle.clear()
+    expect(localData.has('local')).toBe(false)
+    await localHandle.stop()
+
+    vi.stubGlobal('wx', undefined)
+    vi.stubGlobal('localStorage', undefined)
+    const memoryKey = `memory-${Math.random()}`
+    const memoryStore = createStore()
+    const memoryHandle = await persistStore(memoryStore, {
+      key: memoryKey,
+      debounce: 0,
+    })
+    memoryStore.increment()
+    await memoryHandle.flush()
+    await memoryHandle.stop()
+
+    const restored = createStore()
+    const restoredHandle = await persistStore(restored, { key: memoryKey })
+    expect(restored.count).toBe(1)
+    await restoredHandle.clear()
+    await restoredHandle.stop()
+  })
+
+  it('reports a stored value that is not a string', async () => {
+    const onError = vi.fn()
+    const storage: PersistStorage = {
+      get: () => 5 as unknown as string,
+      set: () => {},
+    }
+    const handle = await persistStore(createStore(), {
+      key: 'not-string',
+      storage,
+      onError,
+    })
+
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+    expect(handle.restored).toBe(false)
+  })
+
+  it('restores a plain object store and a non-object state', async () => {
+    const storage = createStorage()
+    storage.data.set('plain', envelope({ count: 7 }))
+    const plain: Record<string, unknown> = { count: 0 }
+    const plainHandle = await persistStore(plain, {
+      key: 'plain',
+      storage,
+      paths: ['count'] as never,
+    })
+    expect(plain.count).toBe(7)
+    await plainHandle.stop()
+
+    const onError = vi.fn()
+    const badState = { $state: 5 }
+    const badHandle = await persistStore(badState, {
+      key: 'bad-state',
+      storage: createStorage(),
+      paths: ['count'] as never,
+      onError,
+    })
+    expect(badHandle.restored).toBe(false)
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('reports an empty parsed path', async () => {
+    const onError = vi.fn()
+    const handle = await persistStore(createStore(), {
+      key: 'dot',
+      storage: createStorage(),
+      paths: ['.'] as never,
+      onError,
+    })
+
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('reports saved payloads that are not objects or entries', async () => {
+    const onError = vi.fn()
+    const pathsStorage = createStorage()
+    pathsStorage.data.set('paths', envelope(5))
+    await persistStore(createStore(), {
+      key: 'paths',
+      storage: pathsStorage,
+      paths: ['count'],
+      onError,
+    })
+
+    const wholeStorage = createStorage()
+    wholeStorage.data.set('whole', envelope(5))
+    const whole = await persistStore(createStore(), {
+      key: 'whole',
+      storage: wholeStorage,
+      onError,
+    })
+
+    expect(whole.restored).toBe(false)
+    expect(onError).toHaveBeenCalledTimes(2)
+  })
+
+  it('warns and ignores __proto__ and unknown keys while restoring', async () => {
+    setDevMode(true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const storage = createStorage()
+    storage.data.set(
+      'proto',
+      envelope(JSON.parse('{"__proto__":{"polluted":true},"unknown":1,"count":3}')),
+    )
+
+    const store = createStore()
+    const handle = await persistStore(store, { key: 'proto', storage })
+    expect(store.count).toBe(3)
+    expect(warn).toHaveBeenCalled()
+    await handle.stop()
+    warn.mockRestore()
+  })
+
+  it('reports without onError and survives a throwing onError', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const storage: PersistStorage = {
+      get: () => {
+        throw new Error('read failed')
+      },
+      set: () => {},
+    }
+
+    await persistStore(createStore(), { key: 'report', storage })
+    expect(errorSpy).toHaveBeenCalled()
+
+    const onError = vi.fn(() => {
+      throw new Error('handler failed')
+    })
+    await persistStore(createStore(), { key: 'report', storage, onError })
+    expect(onError).toHaveBeenCalled()
+    expect(errorSpy.mock.calls.length).toBeGreaterThan(1)
+    errorSpy.mockRestore()
+  })
+
+  it('cancels a pending debounce timer on clear', async () => {
+    const storage = createStorage()
+    const store = createStore()
+    const handle = await persistStore(store, {
+      key: 'timer',
+      storage,
+      debounce: 1000,
+    })
+
+    store.increment()
+    await handle.clear()
+    expect(storage.data.has('timer')).toBe(false)
+    await handle.stop()
+  })
+
+  it('reports a failing remove during clear', async () => {
+    const onError = vi.fn()
+    const storage: PersistStorage = {
+      get: () => null,
+      set: () => {},
+      remove: () => {
+        throw new Error('remove failed')
+      },
+    }
+    const handle = await persistStore(createStore(), {
+      key: 'clear-error',
+      storage,
+      onError,
+    })
+
+    await handle.clear()
+    expect(onError).toHaveBeenCalled()
+    await handle.stop()
+  })
+
+  it('rejects malformed values inside a saved envelope', async () => {
+    const marker = '__xinhao_type__'
+    const cases: unknown[] = [
+      { [marker]: 'date', value: 5 },
+      { [marker]: 'number', value: 'bogus' },
+      { [marker]: 'object', value: 5 },
+      { [marker]: 'object', value: [['a']] },
+      { [marker]: 'object', value: [5] },
+    ]
+
+    for (const value of cases) {
+      const onError = vi.fn()
+      const storage = createStorage()
+      storage.data.set('bad', envelope({ nested: value }))
+      const handle = await persistStore(createStore(), {
+        key: 'bad',
+        storage,
+        apply: () => {},
+        onError,
+      })
+      expect(handle.restored).toBe(false)
+      expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+      await handle.stop()
+    }
+  })
+
+  it('encodes null and nested plain objects', async () => {
+    const storage = createStorage()
+    const plain: Record<string, unknown> = { empty: null, user: { age: 3 } }
+    const handle = await persistStore(plain, { key: 'plain', storage })
+
+    await handle.flush()
+    const saved = JSON.parse(storage.data.get('plain')!).d
+    expect(saved).toEqual({ empty: null, user: { age: 3 } })
+    await handle.stop()
+  })
+
+  it('restores a function-valued store directly', async () => {
+    const storage = createStorage()
+    storage.data.set('fn', envelope({ count: 2 }))
+    const fn = Object.assign(function store() {}, { count: 0 })
+    const handle = await persistStore(fn as never, {
+      key: 'fn',
+      storage,
+    })
+
+    expect(handle.restored).toBe(true)
+    expect((fn as unknown as { count: number }).count).toBe(2)
+    await handle.stop()
+
+    const protoStorage = createStorage()
+    protoStorage.data.set(
+      'fn-proto',
+      envelope(JSON.parse('{"__proto__":{"polluted":true},"count":4}')),
+    )
+    const protoFn = Object.assign(function store() {}, { count: 0 })
+    const protoHandle = await persistStore(protoFn as never, {
+      key: 'fn-proto',
+      storage: protoStorage,
+    })
+    expect(protoHandle.restored).toBe(true)
+    expect((protoFn as unknown as { count: number }).count).toBe(4)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    await protoHandle.stop()
+  })
+
+  it('rolls back when a write disappears between traversal and setByPath', async () => {
+    let reads = 0
+    const target = {
+      get a() {
+        reads++
+        return reads === 1 ? { b: 1 } : undefined
+      },
+    }
+    const storage = createStorage()
+    storage.data.set('proxy', envelope({ 'a.b': 5 }))
+    const onError = vi.fn()
+    const handle = await persistStore(target as never, {
+      key: 'proxy',
+      storage,
+      paths: ['a.b'] as never,
+      onError,
+    })
+
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+    await handle.stop()
+  })
+
+  it('rolls back writes that do not survive a setter', async () => {
+    const state: Record<string, unknown> = {}
+    Object.defineProperty(state, 'x', {
+      get: () => 1,
+      set: () => {},
+      enumerable: true,
+      configurable: true,
+    })
+    const storage = createStorage()
+    storage.data.set('sneaky', envelope({ x: 2 }))
+    const onError = vi.fn()
+    const handle = await persistStore(state as never, {
+      key: 'sneaky',
+      storage,
+      paths: ['x'] as never,
+      onError,
+    })
+
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+    await handle.stop()
+  })
+
+  it('rolls back a new leaf when a later path fails inside the traversal', async () => {
+    const state: Record<string, unknown> = { user: {} }
+    const storage = createStorage()
+    storage.data.set(
+      'rollback',
+      envelope({ 'user.name': 'Ada', 'user.age.deep.x': 1 }),
+    )
+    const onError = vi.fn()
+    const handle = await persistStore(state as never, {
+      key: 'rollback',
+      storage,
+      paths: ['user.name', 'user.age.deep.x'] as never,
+      onError,
+    })
+
+    expect(state.user).toEqual({})
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+    await handle.stop()
+  })
+
+  it('classifies wx storage errors by errMsg, message or neither', async () => {
+    const onError = vi.fn()
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => options.fail(null),
+      setStorage: () => {},
+    })
+    let handle = await persistStore(createStore(), { key: 'a', onError })
+    expect(handle.restored).toBe(false)
+    expect(onError).toHaveBeenCalled()
+
+    onError.mockClear()
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => options.fail({ errMsg: 'x not found' }),
+      setStorage: () => {},
+    })
+    handle = await persistStore(createStore(), { key: 'b', onError })
+    expect(handle.restored).toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => options.fail({ message: 'x not found' }),
+      setStorage: () => {},
+    })
+    handle = await persistStore(createStore(), { key: 'c', onError })
+    expect(handle.restored).toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => options.fail({}),
+      setStorage: () => {},
+    })
+    await persistStore(createStore(), { key: 'd', onError })
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('ignores wx callbacks that settle twice and catches sync throws', async () => {
+    vi.stubGlobal('wx', {
+      getStorage: (options: any) => {
+        options.success({ data: null })
+        options.success({ data: null })
+        options.fail(new Error('late'))
+      },
+      setStorage: () => {},
+    })
+    const handle = await persistStore(createStore(), { key: 'settled' })
+    expect(handle.restored).toBe(true)
+
+    vi.stubGlobal('wx', {
+      getStorage: () => {
+        throw new Error('sync boom')
+      },
+      setStorage: () => {},
+    })
+    const onError = vi.fn()
+    const sync = await persistStore(createStore(), { key: 'sync', onError })
+    expect(sync.restored).toBe(false)
+    expect(onError).toHaveBeenCalled()
+  })
+
+  it('reports a Map selected for persistence', async () => {
+    const storage = createStorage()
+    const store = createStore()
+    const onError = vi.fn()
+    const handle = await persistStore(store, {
+      key: 'map',
+      storage,
+      selector: () => new Map(),
+      apply: () => {},
+      onError,
+    })
+
+    store.increment()
+    await handle.flush()
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError))
+    expect(storage.data.has('map')).toBe(false)
+    await handle.stop()
+  })
+
+  it('skips writes when the selected value did not change', async () => {
+    const storage = createStorage()
+    const store = createStore()
+    const handle = await persistStore(store, {
+      key: 'stable',
+      storage,
+      debounce: 0,
+      selector: () => ({ positive: store.count >= 0 }),
+      apply: () => {},
+    })
+
+    store.increment()
+    await Promise.resolve()
+    expect(storage.data.has('stable')).toBe(false)
     await handle.stop()
   })
 })

@@ -14,10 +14,16 @@ interface PersistStorage {
 
 type PersistState<S> = S extends { $state: infer State } ? State : S
 
+type PersistPath<S extends object> =
+  | Extract<keyof PersistState<S>, string>
+  | `${Extract<keyof PersistState<S>, string>}.${string}`
+  | `${Extract<keyof PersistState<S>, string>}[${string}]`
+  | `${Extract<keyof PersistState<S>, string>}[${string}].${string}`
+
 interface PersistOptions<S extends object> {
   key: string
   storage?: PersistStorage
-  paths?: readonly string[]
+  paths?: readonly PersistPath<S>[]
   selector?: (state: DeepReadonly<PersistState<S>>) => unknown
   apply?: (
     state: DeepWritable<PersistState<S>>,
@@ -49,16 +55,28 @@ function persistStore<S extends object>(
 import { persistStore } from 'xinhao'
 import { cart } from './stores/cart'
 
-const handle = await persistStore(cart, {
-  key: 'shop/cart',
-  paths: ['items', 'coupon'],
-  debounce: 200,
-  version: 2,
-  migrate(saved, fromVersion) {
-    if (fromVersion === 1) {
-      return { ...(saved as object), coupon: null }
-    }
-    return saved
+async function setupCartPersistence() {
+  const handle = await persistStore(cart, {
+    key: 'shop/cart',
+    paths: ['items', 'coupon'],
+    debounce: 200,
+    version: 2,
+    migrate(saved, fromVersion) {
+      if (fromVersion === 1) {
+        return { ...(saved as object), coupon: null }
+      }
+      return saved
+    },
+  })
+
+  wx.onAppHide(() => {
+    void handle.flush()
+  })
+}
+
+App({
+  async onLaunch() {
+    await setupCartPersistence()
   },
 })
 ```
@@ -69,7 +87,7 @@ const handle = await persistStore(cart, {
 | --- | --- | --- |
 | `key` | 必填 | 存储键，建议加命名空间 |
 | `storage` | 见下文 | 自定义存储适配器 |
-| `paths` | 无 | 只保存这些路径的值 |
+| `paths` | 无 | 只保存这些路径的值；根键按 store state 做类型检查 |
 | `selector` | 无 | 自定义读取函数，必须同步，且必须同时提供 `apply` |
 | `apply` | 无 | 自定义恢复函数 |
 | `debounce` | `100` | 写入防抖，单位毫秒 |

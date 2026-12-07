@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.1-alpha.5
+
+### 新增
+
+- 支持 `Behavior`。`defineConfig()` 默认包装全局 `Behavior`（`patchBehavior`），Behavior 的 `data` 可以声明 `selectState()`；页面或组件使用该 Behavior 后，在 `onLoad` / `attached` 时一次性绑定所有来源，嵌套 Behavior 会逐层合并。同一个 data 键在 Behavior 与页面/组件、或两个 Behavior 之间重复选择会在注册期抛错。全局没有 `Behavior` 时跳过包装。
+
+### 修复
+
+- README 快速开始的按钮绑定改为存在的方法：WXML 事件会传入 `event`，带参数的 action 用 `onIncrement()` 包一层。
+- 持久化示例不再使用顶层 `await`，恢复流程放进 `App.onLaunch` 的异步函数。
+
+### 类型
+
+- `persistStore()` 的 `paths` 收窄为 `PersistPath<S>`：根键限定为 state 的键，嵌套段保持开放以容纳运行时数组下标；新增导出类型 `PersistPath`。
+
+### 工程
+
+- 接入 oxlint，并加入 `prepublishOnly` 与 CI；注意使用 `pnpm run lint`，`pnpm lint` 会被 pnpm 解释为运行 ESLint。
+- 测试覆盖率门禁提升到 100%（statements / branches / functions / lines）。环境与不可达防御分支用 `/* v8 ignore */` 标注并写明原因。
+- `engines.node` 收紧为 `>=22`，CI 只验证 Node 22。
+- 体积门禁调整为每个入口 13 KiB gzip：Behavior 运行时使 gzip 从 11.7 KiB 增至约 12.1 KiB。
+- CONTRIBUTING 与文档站同步更新，补充 `pnpm run lint`、`pnpm typecheck:dist`、示例准备/检查步骤。
+- README 增加 Build Size 徽章。
+
 ## 0.1.1-alpha.4
 
 ### 工程

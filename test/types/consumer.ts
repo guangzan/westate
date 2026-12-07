@@ -16,6 +16,8 @@ import {
   type DefineConfigOptions,
   type MaybePromise,
   type PersistHandle,
+  type PersistOptions,
+  type PersistPath,
   type ReadonlySignal,
   type PersistStorage,
   type SetDataInstance,
@@ -240,3 +242,18 @@ export const persisted: Promise<PersistHandle> = persistStore(counter, {
     return saved
   },
 })
+
+type CounterPaths = NonNullable<PersistOptions<typeof counter>['paths']>
+const goodPaths: CounterPaths = [
+  'count',
+  'user.name',
+  'items[0]',
+  'items[0].value',
+]
+void goodPaths
+type ExportedPath = PersistPath<typeof counter>
+const exportedPath: ExportedPath = 'count'
+void exportedPath
+// @ts-expect-error the root key must exist in state
+const badPaths: CounterPaths = ['missing']
+void badPaths

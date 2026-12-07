@@ -252,6 +252,75 @@ describe('selectState components', () => {
   })
 })
 
+describe('component lifecycle variants', () => {
+  it('passes component options without selections through unchanged', () => {
+    defineConfig()
+    const raw = { data: { local: 1 } }
+    g.Component(raw)
+    expect(capturedComponent).toBe(raw)
+  })
+
+  it('adds attach and detach hooks when lifetimes is empty', () => {
+    const store = createStore()
+    defineConfig()
+    g.Component({
+      lifetimes: {},
+      data: { count: selectState(() => store.count) },
+    })
+
+    const options = capturedComponent
+    const component = instantiate(options)
+    options.lifetimes.attached.call(component)
+    expect(getBinding(component)?.keys).toEqual(['count'])
+    options.lifetimes.detached.call(component)
+    expect(getBinding(component)).toBeUndefined()
+  })
+
+  it('wraps top-level attached and detached when lifetimes lacks them', () => {
+    const store = createStore()
+    defineConfig()
+    g.Component({
+      lifetimes: {},
+      attached() {},
+      detached() {},
+      data: { count: selectState(() => store.count) },
+    })
+
+    const options = capturedComponent
+    expect(typeof options.attached).toBe('function')
+    expect(typeof options.detached).toBe('function')
+
+    const component = instantiate(options)
+    options.attached.call(component)
+    expect(getBinding(component)?.keys).toEqual(['count'])
+    options.detached.call(component)
+    expect(getBinding(component)).toBeUndefined()
+  })
+
+  it('preserves top-level hooks when lifetimes already defines them', () => {
+    const store = createStore()
+    defineConfig()
+    const topAttached = vi.fn()
+    const topDetached = vi.fn()
+    g.Component({
+      lifetimes: { attached() {}, detached() {} },
+      attached: topAttached,
+      detached: topDetached,
+      data: { count: selectState(() => store.count) },
+    })
+
+    const options = capturedComponent
+    expect(options.attached).toBe(topAttached)
+    expect(options.detached).toBe(topDetached)
+
+    const component = instantiate(options)
+    options.lifetimes.attached.call(component)
+    expect(getBinding(component)?.keys).toEqual(['count'])
+    options.lifetimes.detached.call(component)
+    expect(getBinding(component)).toBeUndefined()
+  })
+})
+
 describe('bindData still works alongside selectState', () => {
   it('manual binding is untouched by the constructor patch', async () => {
     const store = createStore()
