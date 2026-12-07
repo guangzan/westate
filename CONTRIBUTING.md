@@ -17,16 +17,12 @@ pnpm size
 
 ## 发布
 
-发版由 tag 触发 `.github/workflows/release.yml`，通过 npm Trusted Publisher 的 OIDC 认证，不需要 `NPM_TOKEN`。
+发版用 `bumpp` 一条命令完成：提升版本、提交、打 tag、推送，随后由 tag 触发 `.github/workflows/release.yml`。GitHub Actions 通过 npm Trusted Publisher 的 OIDC 认证发布，不需要 `NPM_TOKEN`。
 
-1. 更新 `package.json` 的 `version` 和 `CHANGELOG.md` 后提交。
-2. 打 tag 并 push。tag 必须与 `package.json` 的版本一致（`v` 加版本号）：
+1. 先手写更新 `CHANGELOG.md` 和文档站的 `docs/content/docs/changelog.mdx`，提交。`bumpp` 只改版本号，不会改这些文件。
+2. 运行 `pnpm release`，选择版本类型。预发布选 `next`，会保留当前的 `alpha` 标识。`bumpp` 会更新 `package.json`，提交 `chore(release): <version>`，打 tag `v<version>` 并推送。
+3. workflow 校验 tag 与 `package.json` 版本一致，构建、测试后发布到 npm，并用 `changelogithub` 生成 GitHub Release notes。重复运行是安全的：已发布的版本会跳过 publish。
 
-   ```bash
-   git tag v0.1.2
-   git push origin v0.1.2
-   ```
+预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）先发布到对应的预发布 dist-tag（如 `alpha`、`beta`、`rc`）。如果此时 `latest` 本身仍是预发布版本，workflow 会自动把它指到新版本，所以 `npm install xinhao` 总是拿到最新版本，不再需要手动 `npm dist-tag add`。第一个正式版本发布后，`latest` 归正式版本所有，之后的预发布不会覆盖它。
 
-预发布版本（版本号含 `-`，如 `0.1.2-alpha.0`）会按第一个预发布标识发布到对应的 dist-tag（如 `alpha`、`beta`、`rc`），正式版本发布到 `latest`。
-
-npm 包设置里的 Trusted Publisher 绑定 `guangzan/xinhao` 和 `release.yml`，改 workflow 文件名会让发布失效。
+npm 包设置里的 Trusted Publisher 已绑定 `guangzan/xinhao` 和 `release.yml`，并启用了 **Allow npm dist-tag**。改 workflow 文件名会让发布失效。
