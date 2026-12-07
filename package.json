@@ -52,12 +52,14 @@
     "lint": "tsc --noEmit",
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build && pnpm typecheck:dist && pnpm size",
     "example:check": "node scripts/check-example.cjs",
-    "typecheck:dist": "tsc -p tsconfig.dist.json"
+    "typecheck:dist": "tsc -p tsconfig.dist.json",
+    "release": "bumpp --commit \"chore(release): {version}\" --tag \"v{version}\""
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@vitest/coverage-v8": "^3.0.0",
     "alien-signals": "^3.2.1",
+    "bumpp": "^12.3.0",
     "miniprogram-api-typings": "^5.3.1",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",
