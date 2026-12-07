@@ -4,9 +4,14 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-// Both entries inline the alien-signals runtime and `-0` encoding; keep a
-// small but realistic ceiling so regressions still fail CI.
-const files = [{ name: 'dist/index.mjs', limit: 18 * 1024 }]
+// Both entries inline the alien-signals runtime and are minified. WeChat's
+// "构建 npm" copies `dist/index.cjs` into `miniprogram_npm` verbatim, so the
+// CJS entry is the size users actually ship. Keep a realistic ceiling on both
+// so a regression (such as dropping `minify`) fails CI.
+const files = [
+  { name: 'dist/index.mjs', limit: 13 * 1024 },
+  { name: 'dist/index.cjs', limit: 13 * 1024 },
+]
 
 let failed = false
 

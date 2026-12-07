@@ -1,35 +1,31 @@
-import { defineConfig } from 'tsup'
+import { defineConfig, type Options } from 'tsup'
+
+// Both entries are self-contained and minified. WeChat's npm build does not
+// consistently resolve an `exports`-only dependency, so alien-signals is
+// inlined; minifying keeps the shipped `miniprogram_npm` copy small.
+const shared = {
+  entry: { index: 'src/index.ts' },
+  sourcemap: true,
+  clean: false,
+  splitting: false,
+  treeshake: true,
+  minify: true,
+  target: 'es2018',
+  platform: 'neutral',
+  noExternal: ['alien-signals'],
+} satisfies Options
 
 export default defineConfig([
   {
-    entry: { index: 'src/index.ts' },
+    ...shared,
     format: ['esm'],
     dts: true,
-    sourcemap: true,
-    clean: false,
-    splitting: false,
-    treeshake: true,
-    target: 'es2018',
-    platform: 'neutral',
-    // Both entries are self-contained. WeChat's npm build does not
-    // consistently resolve the dependency's `exports`-only package, and
-    // inlining keeps ESM and CJS behaviorally identical.
-    noExternal: ['alien-signals'],
     outExtension: () => ({ js: '.mjs' }),
   },
   {
-    entry: { index: 'src/index.ts' },
+    ...shared,
     format: ['cjs'],
     dts: false,
-    sourcemap: true,
-    clean: false,
-    splitting: false,
-    treeshake: true,
-    target: 'es2018',
-    platform: 'neutral',
-    // Keep the CJS entry self-contained even if the ESM settings change:
-    // WeChat's npm build may not resolve an `exports`-only dependency.
-    noExternal: ['alien-signals'],
     outExtension: () => ({ js: '.cjs' }),
   },
 ])
