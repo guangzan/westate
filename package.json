@@ -53,7 +53,7 @@
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build && pnpm typecheck:dist && pnpm size",
     "example:check": "node scripts/check-example.cjs",
     "typecheck:dist": "tsc -p tsconfig.dist.json",
-    "release": "bumpp --commit \"chore(release): {version}\" --tag \"v{version}\""
+    "release": "bumpp --preid alpha --commit \"chore(release): {version}\" --tag \"v{version}\""
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
