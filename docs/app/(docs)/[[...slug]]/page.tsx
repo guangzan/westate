@@ -16,6 +16,7 @@ import { getPageImageUrl, gitConfig } from '@/lib/shared';
 const eyebrows: Record<string, string> = {
   concepts: '核心概念',
   api: 'API 参考',
+  integration: '指引',
   guides: '指引',
   design: '深入',
 };

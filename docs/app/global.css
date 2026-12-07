@@ -117,6 +117,14 @@ body {
   border: 0;
 }
 
+/* External sidebar links put the marker after the label. */
+#nd-docs-layout aside a[target='_blank'] > svg.lucide-external-link {
+  order: 1;
+  margin-inline-start: auto;
+  width: 14px;
+  height: 14px;
+}
+
 /* Aside keeps the sidebar header to the brand only. */
 @media (min-width: 768px) {
   #nd-sidebar button[aria-controls='nd-sidebar'] {
