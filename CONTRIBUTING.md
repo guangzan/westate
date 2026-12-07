@@ -19,7 +19,7 @@ pnpm size
 
 发版用 `bumpp` 一条命令完成：提升版本、提交、打 tag、推送，随后由 tag 触发 `.github/workflows/release.yml`。GitHub Actions 通过 npm Trusted Publisher 的 OIDC 认证发布，不需要 `NPM_TOKEN`。
 
-1. 先手写更新 `CHANGELOG.md` 和文档站的 `docs/content/docs/changelog.mdx`，提交。`bumpp` 只改版本号，不会改这些文件。
+1. 先手写更新 `CHANGELOG.md`，提交。`bumpp` 只改版本号，不会改这个文件。
 2. 运行 `pnpm release`，选择版本类型。预发布选 `next`，会保留当前的 `alpha` 标识。`bumpp` 会更新 `package.json`，提交 `chore(release): <version>`，打 tag `v<version>` 并推送。
 3. workflow 校验 tag 与 `package.json` 版本一致，构建、测试后发布到 npm，并用 `changelogithub` 生成 GitHub Release notes。重复运行是安全的：已发布的版本会跳过 publish。
 
