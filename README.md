@@ -28,7 +28,6 @@
 - **显式订阅**：`data` 里的每个 `selectState()` 就是一条订阅。未声明的 store 字段不产生绑定开销。
 - **状态只读**：store、`$state` 和 getter 都是深层只读视图，修改一律通过 action。
 - **类型推导**：`selectState()` 返回 `T`，`this.data` 与 action 签名自动推导。
-- **异步持久化**：支持路径选择，带防抖、版本迁移和失败保护。
 
 ## 安装
 
@@ -119,36 +118,6 @@ Component({
 ```
 
 组件把 action 放入 `methods`。
-
-## 持久化
-
-```ts
-import { persistStore } from 'xinhao'
-import { cart } from './stores/cart'
-
-// 恢复是异步的，放进启动流程。
-async function setupPersistence() {
-  const handle = await persistStore(cart, {
-    key: 'shop/cart',
-    paths: ['items', 'coupon'],
-    debounce: 200,
-    version: 2,
-  })
-
-  // 切后台时主动写入
-  wx.onAppHide(() => {
-    void handle.flush()
-  })
-}
-
-App({
-  async onLaunch() {
-    await setupPersistence()
-  },
-})
-```
-
-默认存储优先使用 `wx.getStorage` / `wx.setStorage` 异步 API。
 
 ## 兼容性
 
